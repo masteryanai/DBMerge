@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page('表结构比对','schema',~{::main})}">
+<body>
+<main>
+
+    <!-- ============================== 页头 ============================== -->
+    <div class="page-head">
+        <div class="page-head__main">
+            <h1><i class="bi bi-diagram-3"></i> 表结构比对</h1>
+            <div class="page-head__desc">
+                以<strong>基准库</strong>（通常是升级后的新库）为期望状态，逐表比对待升级库（通常是旧库或其副本）的
+                字段、索引、约束与视图定义差异。确认差异后，可以<strong>导出 SQL 脚本</strong>由 DBA 审核执行，
+                也可以在界面上<strong>把差异同步到待升级库</strong>（演练时建议先同步到副本）。
+            </div>
+        </div>
+        <div class="page-head__actions">
+            <button type="button" class="btn btn--ghost" id="btnGuide">
+                <i class="bi bi-question-circle"></i> 操作说明
+            </button>
+            <button type="button" class="btn btn--ghost" id="btnRefreshHistory">
+                <i class="bi bi-arrow-clockwise"></i> 刷新历史
+            </button>
+        </div>
+    </div>
+
+    <!-- ============================ 比对设置 ============================ -->
+    <section class="card" id="compareCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-sliders2"></i> 比对设置</div>
+            <div class="card__sub">结构比对只读取数据库元数据，不写入任何业务库</div>
+            <div class="card__tools">
+                <span class="badge badge--soft-ok"><i class="bi bi-shield-lock"></i> 只读采集</span>
+            </div>
+        </div>
+        <div class="card__body">
+            <div class="form-grid">
+                <div class="field">
+                    <label class="field__label" for="oldProfile">基准库（期望状态）<span class="req">*</span></label>
+                    <select class="select" id="oldProfile"></select>
+                    <div class="field__hint">通常选<strong>升级后的新库</strong>（包含新增的表/列）；只读采集，永不被写。</div>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="newProfile">待升级库（要改造的库）<span class="req">*</span></label>
+                    <select class="select" id="newProfile"></select>
+                    <div class="field__hint">通常选<strong>旧库的副本</strong>；界面执行只会写这个库（正式旧库请用脚本交给 DBA）。</div>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="captureScope">采集范围</label>
+                    <select class="select" id="captureScope">
+                        <option value="all">全部表与视图</option>
+                    </select>
+                    <div class="field__hint">全库采集约 20–60 秒（视表数量），可在「任务中心」查看进度。</div>
+                </div>
+            </div>
+
+            <div class="flex-row mt-16">
+                <button type="button" class="btn btn--primary" id="btnStart">
+                    <i class="bi bi-play-fill"></i> 开始比对
+                </button>
+                <button type="button" class="btn btn--ghost" id="btnGotoConnections">
+                    <i class="bi bi-plug"></i> 连接管理
+                </button>
+                <div class="spacer"></div>
+                <span class="muted fs-12">
+                    <i class="bi bi-info-circle"></i>
+                    比对结果保存在本地 data 目录，不会写入数据库
+                </span>
+            </div>
+
+            <div class="mt-12 hidden" id="jobPanel">
+                <div class="job-row">
+                    <div class="job-row__head">
+                        <span class="job-row__title" id="jobTitle">结构比对</span>
+                        <span class="job-row__time" id="jobTime"></span>
+                    </div>
+                    <div id="jobProgress"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ======================= 历史比对（深链模式） ======================= -->
+    <section class="card hidden" id="historyBar">
+        <div class="card__body flex-row gap-8">
+            <span class="badge badge--brand"><i class="bi bi-clock-history"></i> 历史比对</span>
+            <span class="fs-12 muted" id="historyBarText"></span>
+            <div class="spacer"></div>
+            <button type="button" class="btn btn--ghost btn--sm" id="btnExitHistory">
+                <i class="bi bi-arrow-left"></i> 新建比对
+            </button>
+        </div>
+    </section>
+
+    <!-- ============================ 首次引导 ============================ -->
+    <section class="card mt-16" id="introCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-signpost-split"></i> 使用流程</div>
+        </div>
+        <div class="card__body">
+            <div class="form-grid">
+                <div class="field">
+                    <div class="field__label"><span class="badge badge--brand">1</span> 选择基准库与待升级库</div>
+                    <div class="field__hint">基准库 = 升级后的新库（期望状态）；待升级库 = 旧库或旧库副本。</div>
+                </div>
+                <div class="field">
+                    <div class="field__label"><span class="badge badge--brand">2</span> 开始比对</div>
+                    <div class="field__hint">后台任务采集两边结构，逐表计算差异；期间可离开页面。</div>
+                </div>
+                <div class="field">
+                    <div class="field__label"><span class="badge badge--brand">3</span> 审核差异</div>
+                    <div class="field__hint">左侧清单勾选要处理的表，右侧查看字段 / 索引 / 约束明细。</div>
+                </div>
+                <div class="field">
+                    <div class="field__label"><span class="badge badge--brand">4</span> 导出或执行</div>
+                    <div class="field__hint">导出脚本交 DBA 执行；或经二次确认后把差异同步到待升级库（建议先同步副本演练）。</div>
+                </div>
+            </div>
+            <div class="alert alert--info mt-16">
+                <i class="bi bi-shield-check"></i>
+                <div class="alert__body">
+                    <div class="alert__title">三层只读保护</div>
+                    连接层：基准库（以及任何「旧库」角色）JDBC 连接被包装为只读代理，写语句在发出前被拒绝；
+                    语句层：SQL 静态分析仅放行 SELECT / WITH 等只读语句；
+                    操作层：目标库若属于受保护库，任何同步都会被强制拦截。
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================== 统计 ============================== -->
+    <section class="hidden" id="statsPanel">
+        <div class="stats" id="statsGrid"></div>
+        <div class="alert alert--info mt-12" id="directionHint">
+            <i class="bi bi-signpost-split"></i>
+            <div class="alert__body">
+                <div class="alert__title">变更方向约定</div>
+                <b>基准库</b> = 期望状态（通常是升级后的新库）。脚本与界面同步会把<b>待升级库</b>（旧库或其副本）
+                改造成基准库的结构：
+                <b>目标库缺失</b> → 生成建表/补列/补索引/补约束；<b>目标库多出</b> → 仅在允许删除时生成 DROP；
+                <b>定义不同</b> → 生成 ALTER。基准库本身永远只读，不会被写入。
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================== 结果区 ============================== -->
+    <section class="hidden" id="resultPanel">
+        <div class="split split--rows mt-16">
+            <!-- 左：差异表清单 -->
+            <div class="card">
+                <div class="card__head">
+                    <div class="card__title"><i class="bi bi-list-check"></i> 差异表清单</div>
+                    <div class="card__sub" id="tableListSub"></div>
+                    <div class="card__tools">
+                        <label class="checkbox"><input type="checkbox" id="checkAllTables"> 全选</label>
+                        <button type="button" class="btn btn--xs btn--ghost" id="btnSelectChanged">
+                            仅选变更表
+                        </button>
+                        <button type="button" class="btn btn--xs btn--ghost" id="btnClearSelection">
+                            清空
+                        </button>
+                    </div>
+                </div>
+                <div class="tabs tabs--card" id="objTabs">
+                    <button type="button" class="tab is-active" data-objtab="diff">
+                        差异清单 <span class="tab__count" id="cntObjDiff">0</span>
+                    </button>
+                    <button type="button" class="tab" data-objtab="ignored">
+                        已忽略 <span class="tab__count" id="cntObjIgnored">0</span>
+                    </button>
+                </div>
+                <div class="toolbar toolbar--soft">
+                    <div class="search">
+                        <i class="bi bi-search"></i>
+                        <input class="input" id="tableSearch" placeholder="搜索表名 / 架构…">
+                    </div>
+                    <div class="segmented" id="tableFilter">
+                        <button type="button" class="segmented__item" data-filter="all">全部</button>
+                        <button type="button" class="segmented__item is-active" data-filter="changed">仅差异</button>
+                        <button type="button" class="segmented__item" data-filter="breaking">破坏性</button>
+                    </div>
+                    <div class="toolbar__spacer"></div>
+                    <span class="fs-12 muted" id="tableSelInfo">已选 0 张</span>
+                </div>
+                <div class="obj-list" id="tableList">
+                    <div class="empty">
+                        <div class="empty__icon"><i class="bi bi-inboxes"></i></div>
+                        <div class="empty__title">还没有比对结果</div>
+                        <div class="empty__desc">请在上方选择新旧连接后开始比对。</div>
+                    </div>
+                </div>
+                <div class="obj-pager" id="objPager"></div>
+            </div>
+
+            <!-- 右：表详情 -->
+            <div class="card pane-sticky" id="detailCard">
+                <div class="card__head">
+                    <div class="card__title" id="detailTitle"><i class="bi bi-table"></i> 表详情</div>
+                    <div class="card__tools">
+                        <label class="checkbox" id="includeTableWrap">
+                            <input type="checkbox" id="includeTable"> 参与同步
+                        </label>
+                    </div>
+                </div>
+                <div class="empty" id="detailEmpty">
+                    <div class="empty__icon"><i class="bi bi-hand-index"></i></div>
+                    <div class="empty__title">选择左侧的表</div>
+                    <div class="empty__desc">点击任意表查看字段、索引与约束的差异明细。</div>
+                </div>
+                <div class="hidden" id="detailBody">
+                    <div class="tabs tabs--card" id="detailTabs">
+                        <button type="button" class="tab is-active" data-tab="columns">
+                            字段 <span class="tab__count" id="cntColumns">0</span>
+                        </button>
+                        <button type="button" class="tab" data-tab="indexes">
+                            索引 <span class="tab__count" id="cntIndexes">0</span>
+                        </button>
+                        <button type="button" class="tab" data-tab="constraints">
+                            约束 <span class="tab__count" id="cntConstraints">0</span>
+                        </button>
+                        <button type="button" class="tab" data-tab="table">
+                            表属性
+                        </button>
+                    </div>
+                    <div class="card__body" id="detailPane"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 操作条 -->
+        <div class="card mt-16 sticky-actions">
+            <div class="card__foot" style="border-top:none;background:transparent;gap:14px;flex-wrap:wrap">
+                <label class="switch" title="默认开启：待升级库多出来的对象（视图/表等）不进入差异清单与脚本；可切换到「已忽略」标签页逐个恢复">
+                    <input type="checkbox" id="optIgnoreExtra" checked>
+                    <span class="switch__track"></span>
+                    忽略待升级库多出部分
+                </label>
+                <label class="switch" title="允许删除待升级库里多出来的对象（表/列/视图等净删除）；索引与约束的定义变更属于「先删后建」，只受右侧「允许破坏性变更」控制">
+                    <input type="checkbox" id="optAllowDrops">
+                    <span class="switch__track"></span>
+                    允许删除对象
+                </label>
+                <label class="switch" title="关闭后只生成新增类语句，不生成可能丢数据的变更与索引/约束重建">
+                    <input type="checkbox" id="optAllowBreaking" checked>
+                    <span class="switch__track"></span>
+                    允许破坏性变更
+                </label>
+                <div class="spacer"></div>
+                <span class="muted fs-12" id="selectionSummary">未勾选任何表</span>
+                <button type="button" class="btn btn--soft" id="btnExport">
+                    <i class="bi bi-filetype-sql"></i> 导出 SQL 脚本
+                </button>
+                <button type="button" class="btn btn--primary" id="btnApply">
+                    <i class="bi bi-database-check"></i> 同步到待升级库
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================ 历史比对 ============================ -->
+    <section class="card mt-16">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-clock-history"></i> 历史比对</div>
+            <div class="card__tools">
+                <button type="button" class="btn btn--xs btn--ghost" id="btnRefreshHistory2">
+                    <i class="bi bi-arrow-clockwise"></i> 刷新
+                </button>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="table table--dense">
+                <thead>
+                <tr>
+                    <th style="width:150px">比对时间</th>
+                    <th>来源 → 目标</th>
+                    <th class="num" style="width:90px">比对表</th>
+                    <th class="num" style="width:90px">差异表</th>
+                    <th class="num" style="width:100px">破坏性</th>
+                    <th class="num" style="width:100px" title="仅统计差异计算耗时，不含采集结构的时间">比对耗时</th>
+                    <th style="width:80px">操作</th>
+                </tr>
+                </thead>
+                <tbody id="historyBody">
+                <tr>
+                    <td colspan="7" class="table-empty">
+                        <i class="bi bi-inbox"></i> 暂无历史比对
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <script th:inline="javascript">
+        window.PAGE = {
+            profiles: /*[[${profileOptions}]]*/ []
+        };
+    </script>
+    <script defer th:src="@{/js/pages/schema.js}"></script>
+</main>
+</body>
+</html>

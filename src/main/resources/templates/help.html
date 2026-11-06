@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page('使用帮助','help',~{::main})}">
+<body>
+<main>
+
+    <div class="page-head">
+        <div class="page-head__main">
+            <h1><i class="bi bi-question-circle"></i>使用帮助</h1>
+            <p class="page-head__desc">
+                DBMerge 是一个面向数据库升级场景的表结构与数据差异工具：只读访问旧库，把差异整理成可审阅的脚本，
+                再由你决定是否在新库上执行。任何写操作都不会自动发生在业务库上。
+            </p>
+        </div>
+        <div class="page-head__actions">
+            <a class="btn btn--ghost" th:href="@{/connections}"><i class="bi bi-plug"></i>连接管理</a>
+            <a class="btn btn--primary" th:href="@{/schema}"><i class="bi bi-diagram-3"></i>开始比对</a>
+        </div>
+    </div>
+
+    <!-- ======================================================= 工具定位 -->
+    <div class="card">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-compass"></i>工具定位</div>
+            <div class="card__tools"><span class="badge badge--muted">Schema &amp; Data Compare</span></div>
+        </div>
+        <div class="card__body">
+            <div class="flex-col gap-8">
+                <div class="flex-row">
+                    <i class="bi bi-1-circle-fill text-brand"></i>
+                    <div><span class="fw-600">比对旧库与新库：</span>
+                        <span class="muted">先抓取两侧的表结构快照，逐表对比表、列、索引、主键、默认值与注释，输出新增 / 删除 / 修改清单。</span>
+                    </div>
+                </div>
+                <div class="flex-row">
+                    <i class="bi bi-2-circle-fill text-brand"></i>
+                    <div><span class="fw-600">生成可审阅脚本：</span>
+                        <span class="muted">结构差异会生成 DDL 脚本，数据差异会生成按主键匹配的同步语句；脚本保存在本地数据目录，执行前可逐条检查。</span>
+                    </div>
+                </div>
+                <div class="flex-row">
+                    <i class="bi bi-3-circle-fill text-brand"></i>
+                    <div><span class="fw-600">备份与复制库：</span>
+                        <span class="muted">支持把新库备份为带时间戳的副本，写操作只发生在你明确指定的目标库，绝不使用 scc 作为写入目标。</span>
+                    </div>
+                </div>
+                <div class="flex-row">
+                    <i class="bi bi-4-circle-fill text-brand"></i>
+                    <div><span class="fw-600">全程可追溯：</span>
+                        <span class="muted">每一次只读连接、写入放行、安全拦截都写入本地审计日志（JSONL），可在「审计与安全」页面查看。</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="card__foot">
+            <span class="fs-11 muted"><i class="bi bi-info-circle"></i>本工具自身不创建任何表；元数据与结果文件仅保存在本地数据目录。</span>
+        </div>
+    </div>
+
+    <!-- ======================================================= 安全模型 -->
+    <div class="card">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-shield-check"></i>安全模型（三重保护）</div>
+        </div>
+        <div class="card__body">
+            <div class="flex-col gap-8">
+                <div class="alert alert--ok">
+                    <i class="bi bi-1-circle"></i>
+                    <div class="alert__body">
+                        <div class="alert__title">第一重：只读连接代理（ReadOnlyConnectionProxy）</div>
+                        打开旧库连接时，JDBC Connection 会被包装为只读代理，数据库层面禁止写入；
+                        即使上层误发写语句，也只会在代理层被拒绝。「正式旧库」类型在配置上同时强制只读、不可关闭。
+                    </div>
+                </div>
+                <div class="alert alert--ok">
+                    <i class="bi bi-2-circle"></i>
+                    <div class="alert__body">
+                        <div class="alert__title">第二重：SQL 写检测（SqlWriteDetector）</div>
+                        所有准备发送的 SQL 在发出前都会做词法检查，识别 INSERT / UPDATE / DELETE / DDL / 临时表 / 存储过程等高危语句，
+                        对受保护数据库的任何写入直接拒绝并写入审计。
+                    </div>
+                </div>
+                <div class="alert alert--ok">
+                    <i class="bi bi-3-circle"></i>
+                    <div class="alert__body">
+                        <div class="alert__title">第三重：目标库守卫（DatabaseGuard）</div>
+                        写操作只能通过 <span class="mono">openWritable / openWritableAs</span> 打开目标连接；
+                        旧库、只读连接、受保护数据库（如 <span class="mono">scc</span>）以及未指定目标库的请求都会被拒绝。
+                    </div>
+                </div>
+            </div>
+            <div class="divider"></div>
+            <div class="alert alert--info">
+                <i class="bi bi-journal-text"></i>
+                <div class="alert__body">
+                    <div class="alert__title">审计记录</div>
+                    ALLOWED = 放行的操作；DENIED = 被拦截的写入或受保护库访问；INFO = 常规动作；ERROR = 失败与异常。
+                    日志按天写入 <span class="mono" th:text="${dataDir} + '/audit'">./data/audit</span>，只追加、不修改。
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================= 标准作业流程 -->
+    <div class="card">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-list-check"></i>标准作业流程</div>
+            <div class="card__sub">备份还原副本 → 建副本连接 → 结构比对 → 数据比对 → 合并演练 → 导出脚本 + 演练报告</div>
+        </div>
+        <div class="table-wrap">
+            <table class="table table--dense">
+                <thead>
+                <tr>
+                    <th style="width: 56px;">步骤</th>
+                    <th style="width: 180px;">操作</th>
+                    <th>说明与注意事项</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr>
+                    <td><span class="badge badge--brand">1</span></td>
+                    <td class="fw-600">备份还原副本</td>
+                    <td class="muted">在「备份还原副本」页面用 SQL Server 原生备份 + 还原，把正式旧库复制成一个新命名的副本库（等同 SSMS 的「备份 → 还原成另一个库」）；正式旧库全程只读，副本上可无限次演练。</td>
+                </tr>
+                <tr>
+                    <td><span class="badge badge--brand">2</span></td>
+                    <td class="fw-600">为副本建连接</td>
+                    <td class="muted">副本还原成功后在完成卡片点「为副本创建连接配置」，自动生成类型为「旧库副本（验证用）」的连接并绑定来源正式旧库；导出脚本时据此自动带出「正式执行目标」，无需手工填写。</td>
+                </tr>
+                <tr>
+                    <td><span class="badge badge--brand">3</span></td>
+                    <td class="fw-600">表结构比对 + 数据比对</td>
+                    <td class="muted">在「表结构比对」「数据比对」里以升级后的新库为基准、副本为待升级库各比一次；结构差异可导出 DDL 脚本，数据差异可分表勾选（只同步待插入 / 待更新，默认不删行）。</td>
+                </tr>
+                <tr>
+                    <td><span class="badge badge--brand">4</span></td>
+                    <td class="fw-600">合并演练</td>
+                    <td class="muted">推荐用左侧菜单第一项「合并引导」：选「创建新的备份库合并 / 使用当前已有库合并 / 使用历史比对结果合并」→ 结构合并（勾选表，例如近 1 小时有变化的表）→ 数据合并（筛选表，只同步待插入 / 待更新）→ 在副本上用 WCS 等业务系统验证功能与数据完整。每一步的脚本都会自动保存，可随时退出再从历史继续。</td>
+                </tr>
+                <tr>
+                    <td><span class="badge badge--brand">5</span></td>
+                    <td class="fw-600">导出脚本 + 演练报告</td>
+                    <td class="muted">演练通过后，在「合并引导」最后一步点「导出整体合并脚本」：工具会把结构合并 + 数据合并拼成一份完整脚本（两段之间带中文说明），可输入正式目标库名、并可选在脚本头生成 <span class="mono">USE [库名];</span>；数据-only 时还可拼接一条历史结构脚本。旧「合并向导」也能导出正式脚本与演练报告（默认 Markdown，可选 HTML / Word）。</td>
+                </tr>
+                <tr>
+                    <td><span class="badge badge--brand">6</span></td>
+                    <td class="fw-600">正式执行与复核</td>
+                    <td class="muted">由 DBA 在正式旧库执行脚本（执行前先 COPY_ONLY 备份），执行后再用工具复比确认差异为 0；最后在「审计与安全」页面确认没有异常记录并归档脚本与报告。</td>
+                </tr>
+                <tr>
+                    <td><span class="badge badge--brand">7</span></td>
+                    <td class="fw-600">数据清理（可选）</td>
+                    <td class="muted">升级完成、脚本归档后，可在「数据清理」页面按分类删除不再需要的比对结果、导出脚本与合并记录，释放本地 <span class="mono">data</span> 目录空间。默认保留审计日志；连接配置、密码与密钥不在清理范围内，也无法从页面删除。</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="card__foot">
+            <span class="fs-11 muted"><i class="bi bi-exclamation-triangle text-warn"></i>
+                工具只允许对「旧库副本」执行合并演练；正式旧库（升级目标）在工具内永远只读，正式合并只能由 DBA 用导出的脚本执行，且每次都会被审计记录。
+            </span>
+        </div>
+    </div>
+
+    <!-- ======================================================= 数据库支持 -->
+    <div class="card">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-database-check"></i>数据库支持矩阵</div>
+            <div class="card__sub">四种数据库类型</div>
+        </div>
+        <div class="table-wrap">
+            <table class="table table--dense">
+                <thead>
+                <tr>
+                    <th>数据库</th>
+                    <th>默认端口</th>
+                    <th>结构读取</th>
+                    <th>数据比对</th>
+                    <th>DDL 生成</th>
+                    <th>备份 / 复制</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr>
+                    <td class="fw-600">SQL Server</td>
+                    <td class="mono">1433</td>
+                    <td><span class="badge badge--ok">完整支持</span></td>
+                    <td><span class="badge badge--ok">完整支持</span></td>
+                    <td><span class="badge badge--ok">完整支持</span></td>
+                    <td><span class="badge badge--ok">完整支持</span></td>
+                </tr>
+                <tr>
+                    <td class="fw-600">MySQL</td>
+                    <td class="mono">3306</td>
+                    <td><span class="badge badge--ok">支持</span></td>
+                    <td><span class="badge badge--ok">支持</span></td>
+                    <td><span class="badge badge--info">实验性</span></td>
+                    <td><span class="badge badge--info">实验性</span></td>
+                </tr>
+                <tr>
+                    <td class="fw-600">PostgreSQL</td>
+                    <td class="mono">5432</td>
+                    <td><span class="badge badge--ok">支持</span></td>
+                    <td><span class="badge badge--ok">支持</span></td>
+                    <td><span class="badge badge--info">实验性</span></td>
+                    <td><span class="badge badge--info">实验性</span></td>
+                </tr>
+                <tr>
+                    <td class="fw-600">Oracle</td>
+                    <td class="mono">1521</td>
+                    <td><span class="badge badge--ok">支持</span></td>
+                    <td><span class="badge badge--ok">支持</span></td>
+                    <td><span class="badge badge--info">实验性</span></td>
+                    <td><span class="badge badge--info">实验性</span></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="card__foot">
+            <span class="fs-11 muted"><i class="bi bi-info-circle"></i>
+                当前环境已在 SQL Server 2022（scc / scc_2）上验证；其它数据库的差异能力取决于对应方言实现。
+            </span>
+        </div>
+    </div>
+
+    <!-- ======================================================= 术语表 -->
+    <div class="card">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-book"></i>术语表</div>
+        </div>
+        <div class="table-wrap">
+            <table class="table table--dense">
+                <thead>
+                <tr>
+                    <th style="width: 190px;">术语</th>
+                    <th>说明</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr><td class="fw-600">旧库 / 源库（OLD）</td><td class="muted">升级前的数据库（scc），在本工具中永远只读，只做 SELECT 与元数据查询。</td></tr>
+                <tr><td class="fw-600">新库 / 目标库（NEW）</td><td class="muted">升级后的数据库（scc_2），结构或数据写操作只能指向这类目标或你显式指定的库。</td></tr>
+                <tr><td class="fw-600">快照（Snapshot）</td><td class="muted">某一时刻从数据库读取到的表结构集合，保存为本地 JSON，用于后续比对与留档。</td></tr>
+                <tr><td class="fw-600">结构比对</td><td class="muted">比较两个快照的表、列、索引、主键、默认值等差异，输出新增 / 删除 / 修改清单与 DDL 脚本。</td></tr>
+                <tr><td class="fw-600">数据比对</td><td class="muted">按主键逐表比较两侧行数据，统计新增 / 删除 / 修改行，并生成同步语句。</td></tr>
+                <tr><td class="fw-600">受保护数据库</td><td class="muted">配置在 protected-databases 中的库（如 scc），任何写入都会被直接拒绝。</td></tr>
+                <tr><td class="fw-600">只读代理</td><td class="muted">包装 JDBC 连接、在数据库驱动层阻止写入的安全组件。</td></tr>
+                <tr><td class="fw-600">审计日志（JSONL）</td><td class="muted">按天追加的本地日志文件，每行一个 JSON 事件，记录放行 / 拦截 / 失败等安全相关动作。</td></tr>
+                <tr><td class="fw-600">任务（Job）</td><td class="muted">后台线程执行的比对 / 导出 / 备份操作，可在任务中心查看进度与日志，运行中可取消。</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ======================================================= 常见问题 -->
+    <div class="card">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-patch-question"></i>常见问题</div>
+        </div>
+        <div class="card__body">
+            <div class="flex-col gap-8">
+                <div>
+                    <div class="fw-600">为什么旧库连接不能改成可写？</div>
+                    <div class="muted fs-12">正式旧库是唯一的升级依据，任何写入都可能破坏比对基准。类型为「正式旧库」时只读开关会被强制打开且禁用；即使绕过界面，数据库守卫也会拒绝写入。需要演练请在「备份还原副本」生成「旧库副本」连接。</div>
+                </div>
+                <div>
+                    <div class="fw-600">「允许删除对象」和「允许破坏性变更」有什么区别？</div>
+                    <div class="muted fs-12">
+                        「允许删除对象」只控制<b>净删除</b>：待升级库里多出来的表、列、视图、索引、约束。索引与约束的<b>定义变更</b>是「先删后建、随即重建」，净效果是修改对象，只受「允许破坏性变更」控制（默认开启）——所以检查约束（CHECK）表达式变了，默认配置下就能生成 DROP + ADD 两条语句。
+                    </div>
+                </div>
+                <div>
+                    <div class="fw-600">左侧菜单打开的是标签页还是新页面？</div>
+                    <div class="muted fs-12">
+                        是<b>内嵌标签页</b>：同一菜单只保留一个标签（重复点击会聚焦已有标签），可以关闭或「全部关闭」；刷新浏览器会恢复上次打开的标签，地址栏的 <span class="mono">#/schema?diff=…</span> 可复制给同事直接定位到某次比对结果。
+                    </div>
+                </div>
+                <div>
+                    <div class="fw-600">「忽略」类操作会删除或修改数据吗？</div>
+                    <div class="muted fs-12">
+                        不会。结构比对的「忽略待升级库多出部分」（默认开启）与数据比对的「忽略已选表」只是把对象标记为<b>本次不参与清单 / 脚本 / 同步 / 合并</b>，不改任何数据库；结构页可在「已忽略」标签页恢复（恢复后仍需开启「允许删除对象」才会生成 DROP），数据页忽略状态会保存在该次比对结果里，可随时「移出忽略」；合并引导的数据合并步骤复用同一份忽略状态（支持搜索 / 忽略 / 移出忽略 / 查看差异样例）。
+                    </div>
+                </div>
+                <div>
+                    <div class="fw-600">合并引导的结构步骤里，为什么有些表一开始就在「已忽略」里？</div>
+                    <div class="muted fs-12">
+                        因为它们是「待升级库多出、基准库没有」的对象（通常是旧库里已经废弃、或新版本删掉的表 / 视图）。这类对象的净操作是<b>删除</b>，不属于本次升级要合并的内容，所以默认放进「已忽略」并显示数量提示；需要处理时可切到「已忽略」标签页，点「查看差异」确认后「移出忽略」，再按需开启「允许删除对象」生成 DROP。
+                    </div>
+                </div>
+                <div>
+                    <div class="fw-600">「待升级库」和「目标库」是一个意思吗？</div>
+                    <div class="muted fs-12">
+                        是同一个对象：<b>待升级库 = 本次升级要写入的目标库</b>。演练时它是「旧库副本」，正式执行时是「正式旧库」；旁边另一个下拉是<b>基准库</b>，也就是升级后的新库（期望状态，只读）。结构 / 数据比对都是「把基准库的结构与数据，合并到待升级库」。
+                    </div>
+                </div>
+                <div>
+                    <div class="fw-600">同步时为什么提示「唯一键冲突」？预检是怎么判断的？</div>
+<div class="muted fs-12 mt-6">数据比对按主键匹配，所以主键相同的行会被判为更新；但表上还可能有独立的唯一索引（例如业务编码 + 区域）。
+当待插入行的主键是新的、唯一键组合却与待升级库已有行重复时，INSERT 会撞唯一约束。
+工具在点「同步到待升级库」前会自动做一次只读预检：读取目标库这些唯一索引的现有值，再扫描本次待插入行，列出会冲突的表、索引与样例键值。
+预检有表数/行数/时间上限（结果会提示「仅覆盖部分表」），不能 100% 保证无冲突；遇到冲突可先排除该表、清理副本冲突行，或继续同步让工具按表回滚。</div>
+</div>
+<div>
+<div class="fw-600">「整库单事务（失败全部回滚）」是什么？什么时候用？</div>
+<div class="muted fs-12 mt-6">该开关默认开启：本次全部表放在一个事务里，任意表失败会回滚本次已同步的全部数据，适合演练 / 小数据量场景；大库会长时间锁表、事务日志变大，生产环境可手动关闭。
+关闭后数据同步按表提交：某张表失败只回滚该表，之前成功的表已经提交。导出 SQL 脚本时也会在数据语句外面包一层 BEGIN TRANSACTION / COMMIT。</div>
+</div>
+<div>
+<div class="fw-600">「默认忽略仅创建/修改时间不同的表」是什么意思？</div>
+
+                    <div class="muted fs-12">
+                        比对完成后，如果某张表<b>没有新增 / 删除行</b>，且变化的列全部是创建时间 / 修改时间这类审计时间戳列（如 <span class="mono">CREATE_DATE、MOD_DATE、CREATED_AT、UPDATED_AT、LAST_UPDATE_DATE</span> 等），工具会自动把它标记为已忽略，避免这类「只差时间戳」的表混进待合并清单。策略默认开启、可在「比对设置」里关闭；被忽略的表在「已忽略」标签页可见，并显示「仅时间戳」徽标（悬停可看具体列名），可随时移出。
+                    </div>
+                </div>
+
+                <div>
+                    <div class="fw-600">比对结果和脚本保存在哪里？</div>
+                    <div class="muted fs-12">全部保存在本地数据目录 <span class="mono" th:text="${dataDir}">./data</span> 的 snapshots / diffs / datadiffs / scripts / audit 子目录中，不会写入业务数据库。</div>
+                </div>
+                <div>
+                    <div class="fw-600">连接密码安全吗？</div>
+                    <div class="muted fs-12">密码使用本地密钥加密后保存，接口与页面从不返回明文；编辑连接时密码框留空表示保留原密码。请妥善保管数据目录与配置文件。</div>
+                </div>
+                <div>
+                    <div class="fw-600">长任务可以取消吗？</div>
+                    <div class="muted fs-12">可以。在任务中心点开运行中的任务，点击「取消任务」即可；任务会在下一个安全检查点退出，已完成的进度不会回滚。</div>
+                </div>
+                <div>
+                    <div class="fw-600">审计日志会被自动清理吗？</div>
+                    <div class="muted fs-12">工具不会自动清理审计日志；如需释放空间，可在「数据清理」页面手动清空（会二次输入确认，且会写入一条清理审计）。审计日志是「源库从未被修改」的追溯凭证，建议先归档再删除。</div>
+                </div>
+                <div>
+                    <div class="fw-600">数据清理会删除数据库里的数据吗？</div>
+                    <div class="muted fs-12">不会。它只删除工具本地 <span class="mono">data</span> 目录里的比对结果、导出脚本、合并记录、引导会话与任务历史，完全不连接数据库；连接配置、密码与密钥不在清理范围内。</div>
+                </div>
+                <div>
+                    <div class="fw-600">「一键清理可清理数据」和按分类删除有什么区别？</div>
+                    <div class="muted fs-12">「一键清理」会清空全部可清理分类（默认保留审计日志），适合升级完成后统一收尾；按分类删除可以只清掉占用最大的「数据比对结果」（行明细通常最大），同时保留脚本与合并记录。两种方式都会提示预计释放的空间，删除后不可恢复。</div>
+                </div>
+                <div>
+                    <div class="fw-600">「合并引导」三种合并方式有什么区别？</div>
+                    <div class="muted fs-12">① 创建新的备份库进行合并：先用备份还原出一个全新副本，再在这个副本上做结构与数据合并（最安全，推荐第一次使用）；② 使用当前已有库进行合并：直接选一个已存在的「旧库副本」和基准库，跳过备份还原；③ 使用历史比对结果进行合并：复用之前做过的结构 / 数据比对，不再重新比对，可只做其中一步。三种方式最终都会把每一步的脚本保存下来，最后整体导出。</div>
+                </div>
+                <div>
+                    <div class="fw-600">合并引导最后导出的脚本是怎么拼出来的？</div>
+                    <div class="muted fs-12">工具把结构合并脚本（第 1 段）与数据合并脚本（第 2 段）按执行顺序拼接，中间带中文说明与执行顺序提示；若本次只做了数据合并，可在导出时选择一条历史结构脚本拼在最前面。脚本头会写入基准库、演练目标库与「正式执行目标」；填写目标库名后还可选择生成 <span class="mono">USE [库名];</span>，方便 DBA 直接连到正式库执行。</div>
+                </div>
+                <div>
+                    <div class="fw-600">左侧菜单怎么收起？收起后还能用吗？</div>
+                    <div class="muted fs-12">侧边栏底部有「收起侧边栏」按钮，收起后只保留图标（悬停可看名称），主内容区会变宽；再次点击即可展开，状态会记住，刷新后保持。展开/收起不影响正在运行的任务与标签页。</div>
+                </div>
+                <div>
+                    <div class="fw-600">怎么切换暗色主题、紧凑模式或语言？</div>
+                    <div class="muted fs-12">顶栏右侧有三枚开关：<b>月亮/太阳</b>切换浅色与暗色主题，<b>滑杆</b>切换舒适与紧凑密度（行高、内边距整体收紧，适合审阅大表），<b>中 / EN</b>切换中文与英文。选择会保存在浏览器本地（localStorage），刷新、关闭浏览器后仍保留；已打开的标签页也会立即同步，无需刷新页面。数据值（连接名、库名、表名、行内容）不做翻译。</div>
+                </div>
+                <div>
+                    <div class="fw-600">切到 English 后还有个别中文，是漏翻吗？</div>
+                    <div class="muted fs-12">界面文案已全量中英对照（含侧栏、顶栏、表头、按钮、空态、错误提示与浏览器标题）。仍显示中文的通常是<b>数据值</b>（连接名称、库名、表名、字段名、行内容、后端异常原文、审计详情）——这些刻意保持原样，便于排查与对照；如果是本版本之后新增的界面文案，补一条字典即可（见 <span class="mono">static/js/i18n.js</span>）。其它语言可按同一机制后续扩展。</div>
+                </div>
+                <div>
+                    <div class="fw-600">图标为什么不用 CDN？离线能用吗？</div>
+                    <div class="muted fs-12">界面图标使用内置的 16px 线性 SVG 图标 sprite（自绘）并随 jar 一起打包，不依赖外网 CDN；少量未覆盖的图标回退到同样随包提供的 Bootstrap Icons。因此断网、内网环境打开界面样式与图标都完整。</div>
+                </div>
+            </div>
+        </div>
+        <div class="card__foot">
+            <span class="fs-11 muted">
+                <i class="bi bi-info-circle"></i>
+                版本、数据目录等信息显示在每个页面右上角；遇到页面报错请把任务中心的任务日志与审计记录一并保留。
+            </span>
+        </div>
+    </div>
+
+</main>
+</body>
+</html>
+
+
+

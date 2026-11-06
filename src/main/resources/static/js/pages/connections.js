@@ -1,0 +1,535 @@
+/* 连接管理页面：连接卡片的新建 / 编辑 / 测试 / 列出数据库 / 删除。
+ * 原生实现（无 jQuery），所有数据都通过 DBM.* 工具库请求 REST 接口。 */
+(function () {
+    'use strict';
+
+    var esc = DBM.escapeHtml;
+    var tpl = null;
+    var formEl = null;
+    var saving = false;
+    var deleting = false;
+
+    function ready(fn) {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', fn);
+        } else {
+            fn();
+        }
+    }
+
+    function $(selector, root) {
+        return (root || document).querySelector(selector);
+    }
+
+    function $all(selector, root) {
+        return Array.prototype.slice.call((root || document).querySelectorAll(selector));
+    }
+
+    function showFormError(message) {
+        var box = formEl.querySelector('#connectionFormError');
+        if (!box) {
+            DBM.toast(message, 'error');
+            return;
+        }
+        box.textContent = message;
+        box.classList.remove('hidden');
+    }
+
+    function clearFormError() {
+        var box = formEl.querySelector('#connectionFormError');
+        if (box) {
+            box.textContent = '';
+            box.classList.add('hidden');
+        }
+    }
+
+    function modalConfirmButton() {
+        return document.querySelector('.modal-backdrop .modal__foot .btn--primary');
+    }
+
+    function toastAndReload(message) {
+        DBM.toast(message, 'ok', 1200);
+        window.setTimeout(function () {
+            window.location.reload();
+        }, 450);
+    }
+
+    /* 从卡片上的 data-* 还原一个「轻量连接对象」，交给 DBM.profileLabel 统一输出
+     * 形如「[旧] scc（升级前 · 基准） · SQL Server」的标签，避免各页面自行拼字符串。 */
+    function profileOf(card) {
+        if (!card) {
+            return null;
+        }
+        var typeEl = card.querySelector('.conn-card__type span');
+        return {
+            role: card.getAttribute('data-role') || '',
+            displayName: card.getAttribute('data-display') || card.getAttribute('data-name') || '',
+            dbTypeLabel: card.getAttribute('data-db-type-label') ||
+                (typeEl ? typeEl.textContent.replace(/\s+/g, ' ').trim() : ''),
+            database: card.getAttribute('data-database') || '',
+            readOnly: card.getAttribute('data-readonly') === 'true'
+        };
+    }
+
+    function labelOf(card) {
+        var label = DBM.profileLabel(profileOf(card));
+        return label && label !== '-' ? label : '';
+    }
+
+    /* ------------------------------------------------------------ 表单 */
+
+    function readOnlyInput() {
+        return formEl.querySelector('#fReadOnly');
+    }
+
+    function syncRoleState() {
+        var role = formEl.querySelector('#fRole').value;
+        var isSource = role === 'OLD';
+        var cb = readOnlyInput();
+        var wrap = formEl.querySelector('#fReadOnlyWrap');
+        var hint = formEl.querySelector('#fReadOnlyHint');
+        var replica = formEl.querySelector('#fReplicaFields');
+        if (replica) {
+            replica.classList.toggle('hidden', role !== 'REPLICA');
+        }
+        if (isSource) {
+            cb.checked = true;
+            cb.disabled = true;
+            wrap.classList.add('is-disabled');
+            hint.textContent = '正式旧库（升级目标）由安全策略强制只读，且不允许直接合并；该开关不可关闭。';
+        } else if (role === 'REPLICA') {
+            cb.disabled = false;
+            wrap.classList.remove('is-disabled');
+            hint.textContent = '旧库副本可在界面执行合并演练；建议保持可写，并绑定来源正式旧库。';
+        } else {
+            cb.disabled = false;
+            wrap.classList.remove('is-disabled');
+            hint.textContent = '只读连接禁止一切写入；建议对生产库保持只读。';
+        }
+    }
+
+    function syncDbTypeState() {
+        var select = formEl.querySelector('#fDbType');
+        var option = select.options[select.selectedIndex];
+        var port = option ? option.getAttribute('data-port') : null;
+        var portInput = formEl.querySelector('#fPort');
+        portInput.placeholder = port ? '默认 ' + port : '留空使用默认端口';
+        var oracle = select.value === 'ORACLE';
+        formEl.querySelector('#fOracleSidField').classList.toggle('hidden', !oracle);
+    }
+
+    function setFieldValue(id, value) {
+        var el = formEl.querySelector('#' + id);
+        if (!el) {
+            return;
+        }
+        el.value = value === undefined || value === null ? '' : String(value);
+    }
+
+    function resetForm(role, dbType) {
+        formEl.reset();
+        clearFormError();
+        setFieldValue('fId', '');
+        var roleSelect = formEl.querySelector('#fRole');
+        if (role) {
+            roleSelect.value = role;
+        }
+        var dbSelect = formEl.querySelector('#fDbType');
+        if (dbType) {
+            dbSelect.value = dbType;
+        }
+        readOnlyInput().checked = false;
+        readOnlyInput().disabled = false;
+        formEl.querySelector('#fReadOnlyWrap').classList.remove('is-disabled');
+        setFieldValue('fParentProfileId', '');
+        setFieldValue('fCopiedDatabase', '');
+        setFieldValue('fBackupFilePath', '');
+        formEl.querySelector('#fPassword').placeholder = '新建连接必须填写密码';
+        syncRoleState();
+        syncDbTypeState();
+    }
+
+    function fillForm(card) {
+        var d = card.dataset;
+        clearFormError();
+        setFieldValue('fId', d.id);
+        setFieldValue('fName', d.name);
+        setFieldValue('fRole', d.role);
+        setFieldValue('fDbType', d.dbType);
+        setFieldValue('fHost', d.host);
+        setFieldValue('fPort', d.port);
+        setFieldValue('fDatabase', d.database);
+        setFieldValue('fUsername', d.username);
+        setFieldValue('fJdbcUrl', d.jdbcUrl);
+        setFieldValue('fRemark', d.remark);
+        setFieldValue('fPassword', '');
+        formEl.querySelector('#fPassword').placeholder = '留空 = 保留原密码';
+        formEl.querySelector('#fOracleSid').checked = d.oracleSid === 'true';
+        setFieldValue('fParentProfileId', d.parentProfileId);
+        setFieldValue('fCopiedDatabase', d.copiedDatabase);
+        setFieldValue('fBackupFilePath', d.backupFilePath);
+        readOnlyInput().checked = d.readonly === 'true';
+        syncRoleState();
+        syncDbTypeState();
+    }
+
+    function collect() {
+        var role = formEl.querySelector('#fRole').value;
+        var portText = formEl.querySelector('#fPort').value;
+        var cleanPort = '';
+        if (portText !== null && String(portText).trim() !== '') {
+            cleanPort = String(portText).trim();
+        }
+        return {
+            id: formEl.querySelector('#fId').value || null,
+            name: formEl.querySelector('#fName').value.trim(),
+            role: role,
+            dbType: formEl.querySelector('#fDbType').value,
+            host: formEl.querySelector('#fHost').value.trim(),
+            port: cleanPort,
+            database: formEl.querySelector('#fDatabase').value.trim(),
+            username: formEl.querySelector('#fUsername').value.trim(),
+            password: formEl.querySelector('#fPassword').value,
+            readOnly: role === 'OLD' ? true : readOnlyInput().checked,
+            jdbcUrl: formEl.querySelector('#fJdbcUrl').value.trim(),
+            oracleSid: formEl.querySelector('#fOracleSid').checked,
+            remark: formEl.querySelector('#fRemark').value.trim(),
+            parentProfileId: (formEl.querySelector('#fParentProfileId') || {}).value || '',
+            copiedDatabase: ((formEl.querySelector('#fCopiedDatabase') || {}).value || '').trim(),
+            backupFilePath: ((formEl.querySelector('#fBackupFilePath') || {}).value || '').trim()
+        };
+    }
+
+    function validate(data, creating) {
+        if (!data.name) {
+            return '请填写连接名称。';
+        }
+        if (data.name.length > 60) {
+            return '连接名称不能超过 60 个字符。';
+        }
+        if (data.jdbcUrl.length > 500) {
+            return 'JDBC URL 不能超过 500 个字符。';
+        }
+        if (!data.jdbcUrl) {
+            if (!data.host) {
+                return '请填写主机地址，或填写自定义 JDBC URL。';
+            }
+            if (!data.database) {
+                return '请填写数据库名，或填写自定义 JDBC URL。';
+            }
+        }
+        if (!data.username) {
+            return '请填写连接用户名。';
+        }
+        if (data.port) {
+            var port = Number(data.port);
+            if (!isFinite(port) || Math.floor(port) !== port || port < 1 || port > 65535) {
+                return '端口必须是 1 ~ 65535 之间的整数。';
+            }
+        }
+        if (creating && !data.password) {
+            return '新建连接时密码不能为空。';
+        }
+        if (data.role === 'REPLICA' && !data.parentProfileId) {
+            return '「旧库副本」必须选择它的来源（正式旧库连接）。';
+        }
+        return null;
+    }
+
+    function payloadOf(data) {
+        return {
+            id: data.id,
+            name: data.name,
+            role: data.role,
+            dbType: data.dbType,
+            host: data.host,
+            port: data.port ? Number(data.port) : null,
+            database: data.database,
+            username: data.username,
+            password: data.password,
+            readOnly: data.readOnly,
+            jdbcUrl: data.jdbcUrl,
+            oracleSid: data.oracleSid,
+            remark: data.remark,
+            parentProfileId: data.parentProfileId || null,
+            copiedDatabase: data.copiedDatabase || null,
+            backupFilePath: data.backupFilePath || null
+        };
+    }
+
+    /* ------------------------------------------------------------ 弹窗 */
+
+    function restoreForm() {
+        if (formEl && formEl.parentNode !== tpl) {
+            tpl.appendChild(formEl);
+        }
+    }
+
+    function openForm(card) {
+        restoreForm();
+        var editing = !!card;
+        if (editing) {
+            fillForm(card);
+        } else {
+            resetForm();
+        }
+        var title = editing ? '编辑连接' : '新建连接';
+        var modal = DBM.modal({
+            title: title,
+            icon: 'bi-plug',
+            size: 'modal--wide',
+            body: formEl,
+            confirmText: '保存连接',
+            cancelText: '取消',
+            confirmClass: 'btn--primary',
+            onConfirm: function (close) {
+                clearFormError();
+                var data = collect();
+                var error = validate(data, !editing);
+                if (error) {
+                    showFormError(error);
+                    return false;
+                }
+                if (saving) {
+                    return false;
+                }
+                saving = true;
+                var btn = modalConfirmButton();
+                if (btn) {
+                    DBM.setBusy(btn, true, '保存中…');
+                }
+                DBM.post('/api/connections', payloadOf(data)).then(function (res) {
+                    saving = false;
+                    DBM.toast((editing ? '已更新连接：' : '已创建连接：') + (res.profile ? res.profile.name : data.name), 'ok');
+                    restoreForm();
+                    close();
+                    toastAndReload('配置已保存。');
+                }).catch(function (e) {
+                    saving = false;
+                    if (btn) {
+                        DBM.setBusy(btn, false);
+                    }
+                    showFormError(e.message || '保存失败。');
+                });
+                return false;
+            }
+        });
+        // 表单被移入弹窗后重新绑定联动事件（每次打开都绑定在表单本体上，重复绑定无副作用）
+        formEl.querySelector('#fRole').onchange = syncRoleState;
+        formEl.querySelector('#fDbType').onchange = syncDbTypeState;
+        syncRoleState();
+        syncDbTypeState();
+        var first = formEl.querySelector('#fName');
+        if (first) {
+            window.setTimeout(function () {
+                first.focus();
+            }, 60);
+        }
+        return modal;
+    }
+
+    /* ------------------------------------------------------------ 测试连接 */
+
+    function renderTestResult(card, data) {
+        var box = card.querySelector('.js-test-result');
+        if (!box) {
+            return;
+        }
+        var healthy = !!data.healthy;
+        var message = data.message || (healthy ? '连接成功' : '连接失败');
+        var duration = data.millis != null
+            ? data.millis + ' ms'
+            : (data.durationText ? String(data.durationText).replace('毫秒', 'ms').replace('秒', 's') : '');
+        var metaParts = [];
+        if (data.serverVersion) {
+            metaParts.push(data.serverVersion);
+        }
+        if (data.database) {
+            metaParts.push(data.database);
+        }
+        if (duration) {
+            metaParts.push(duration);
+        }
+        var meta = healthy ? metaParts.join(' · ') : message;
+        box.setAttribute('data-state', healthy ? 'ok' : 'error');
+        box.setAttribute('title', (healthy ? '连接成功' : '连接失败') + '：' + message
+            + (healthy && meta ? '（' + meta + '）' : ''));
+        box.innerHTML =
+            '<span class="dot ' + (healthy ? 'dot--ok' : 'dot--danger') + '"></span>' +
+            '<span class="conn-card__probe-label">' + (healthy ? '连接成功' : '连接失败') + '</span>' +
+            '<span class="conn-card__probe-meta">' + esc(meta) + '</span>';
+    }
+
+    function testConnection(button) {
+        var card = button.closest('.conn-card');
+        var id = button.getAttribute('data-id');
+        var name = labelOf(card) || button.getAttribute('data-name') || '';
+        DBM.setBusy(button, true, '测试中…');
+        DBM.post('/api/connections/' + encodeURIComponent(id) + '/test').then(function (data) {
+            DBM.setBusy(button, false);
+            renderTestResult(card, data);
+            if (!data.healthy) {
+                DBM.toast('连接「' + name + '」失败：' + (data.message || '未知原因'), 'error');
+            }
+        }).catch(function (e) {
+            DBM.setBusy(button, false);
+            DBM.error(e);
+        });
+    }
+
+    /* ------------------------------------------------------------ 数据库列表 */
+
+    function openDatabases(button) {
+        var card = button.closest('.conn-card');
+        var id = button.getAttribute('data-id');
+        var name = labelOf(card) || button.getAttribute('data-name') || '';
+        var modal = DBM.modal({
+            title: '数据库列表 · ' + name,
+            icon: 'bi-database',
+            size: 'modal--wide',
+            body: '<div class="muted fs-12"><span class="spinner"></span> 正在读取数据库列表…</div>',
+            confirmText: '关闭',
+            cancelText: '',
+            showFooter: true
+        });
+        DBM.get('/api/connections/' + encodeURIComponent(id) + '/databases').then(function (res) {
+            var names = res.databases || [];
+            if (!names.length) {
+                modal.body.innerHTML = '<div class="empty"><div class="empty__icon"><i class="bi bi-database-x"></i></div>' +
+                    '<div class="empty__title">没有可访问的数据库</div>' +
+                    '<div class="empty__desc">该连接可能没有查看数据库列表的权限。</div></div>';
+                return;
+            }
+            var rows = names.map(function (item) {
+                return '<div class="obj-row"><i class="bi bi-database muted"></i>' +
+                    '<span class="obj-row__name">' + esc(item) + '</span></div>';
+            }).join('');
+            modal.body.innerHTML = '<div class="obj-list">' + rows + '</div>' +
+                '<div class="fs-11 muted mt-8">共 ' + DBM.fmtNumber(names.length) + ' 个数据库（通过只读连接查询）</div>';
+        }).catch(function (e) {
+            modal.body.innerHTML = '<div class="alert alert--danger"><i class="bi bi-x-octagon"></i>' +
+                '<div class="alert__body"><div class="alert__title">读取失败</div>' + esc(e.message || '未知错误') +
+                '</div></div>';
+        });
+    }
+
+    /* ------------------------------------------------------------ 删除连接 */
+
+    function deleteConnection(button) {
+        if (deleting) {
+            return;
+        }
+        var card = button.closest('.conn-card');
+        var id = button.getAttribute('data-id');
+        var name = button.getAttribute('data-name') || '';
+        var label = labelOf(card) || name;
+        var role = card ? (card.getAttribute('data-role') || '') : '';
+        var url = card ? card.querySelector('.conn-card__url').textContent : '';
+        var details = [
+            '<i class="bi bi-plug"></i>连接：' + esc(label),
+            '<i class="bi bi-link-45deg"></i>地址：<span class="mono fs-11">' + esc(url) + '</span>'
+        ];
+        if (role === 'OLD') {
+            details.push('<i class="bi bi-exclamation-triangle"></i>这是旧数据库（源库）连接，删除后需要重新创建才能继续做结构/数据比对。');
+        }
+        deleting = true;
+        DBM.confirm({
+            title: '删除连接配置',
+            message: '删除后该连接将从本地配置中移除，已产生的比对结果文件不受影响。',
+            details: details,
+            tone: 'danger',
+            confirmText: '永久删除',
+            cancelText: '取消',
+            requireTyping: name
+        }).then(function (ok) {
+            if (!ok) {
+                deleting = false;
+                return;
+            }
+            if (button && button.isConnected) {
+                DBM.setBusy(button, true, '删除中…');
+            }
+            DBM.post('/api/connections/' + encodeURIComponent(id) + '/delete').then(function (res) {
+                deleting = false;
+                DBM.toast(res.message || ('已删除连接：' + label), 'ok');
+                if (card && card.parentNode) {
+                    card.parentNode.removeChild(card);
+                }
+                refreshEmptyState();
+                if (!document.querySelector('#connectionGrid .conn-card')) {
+                    window.setTimeout(function () {
+                        window.location.reload();
+                    }, 500);
+                }
+            }).catch(function (e) {
+                deleting = false;
+                if (button && button.isConnected) {
+                    DBM.setBusy(button, false);
+                }
+                DBM.error(e);
+            });
+        });
+    }
+
+    /* ------------------------------------------------------------ 空状态 */
+
+    function refreshEmptyState() {
+        var empty = document.getElementById('connectionsEmpty');
+        if (!empty) {
+            return;
+        }
+        var hasCards = !!document.querySelector('#connectionGrid .conn-card');
+        empty.classList.toggle('hidden', hasCards);
+    }
+
+    /* ------------------------------------------------------------ 初始化 */
+
+    ready(function () {
+        var grid = document.getElementById('connectionGrid');
+        var tplEl = document.getElementById('connectionFormTpl');
+        if (!grid || !tplEl) {
+            return;
+        }
+        tpl = tplEl;
+        formEl = document.getElementById('connectionForm');
+        refreshEmptyState();
+
+        grid.addEventListener('click', function (event) {
+            var button = event.target.closest('button');
+            if (!button) {
+                return;
+            }
+            if (button.classList.contains('js-test')) {
+                testConnection(button);
+            } else if (button.classList.contains('js-edit')) {
+                var card = button.closest('.conn-card');
+                if (card) {
+                    openForm(card);
+                }
+            } else if (button.classList.contains('js-dbs')) {
+                openDatabases(button);
+            } else if (button.classList.contains('js-delete')) {
+                deleteConnection(button);
+            }
+        });
+
+        var createBtn = document.getElementById('createConnection');
+        if (createBtn) {
+            createBtn.addEventListener('click', function () {
+                openForm(null);
+            });
+        }
+        var emptyCreate = document.querySelector('#connectionsEmpty [data-action="create"]');
+        if (emptyCreate) {
+            emptyCreate.addEventListener('click', function () {
+                openForm(null);
+            });
+        }
+        var refreshBtn = document.getElementById('refreshConnections');
+        if (refreshBtn) {
+            refreshBtn.addEventListener('click', function () {
+                window.location.reload();
+            });
+        }
+    });
+})();

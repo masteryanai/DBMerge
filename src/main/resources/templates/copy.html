@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page('备份还原副本','copy',~{::main})}">
+<body>
+<main>
+
+    <!-- ============================== 页头 ============================== -->
+    <div class="page-head">
+        <div class="page-head__main">
+            <h1><i class="bi bi-files"></i> 备份 / 还原副本</h1>
+            <div class="page-head__desc">
+                用 SQL Server 原生备份，把<strong>任意一个库</strong>还原成一个新命名的副本库（等同于 SSMS 的
+                「备份 → 还原成另一个库」）；后续升级验证都在副本上进行，源库保持原样不被触碰。
+            </div>
+        </div>
+        <div class="page-head__actions">
+            <button type="button" class="btn btn--ghost" id="btnGuide">
+                <i class="bi bi-question-circle"></i> 操作说明
+            </button>
+        </div>
+    </div>
+
+    <!-- ============================== 安全说明 ============================== -->
+    <div class="alert alert--danger">
+        <i class="bi bi-exclamation-octagon"></i>
+        <div class="alert__body">
+            <div class="alert__title">备份过程对源库只读</div>
+            本功能使用 SQL Server 原生 <span class="mono">BACKUP DATABASE … WITH COPY_ONLY</span> 读取源库，
+            再 <span class="mono">RESTORE DATABASE … WITH MOVE</span> 还原成新副本：
+            COPY_ONLY 不修改源库数据、也不影响正式备份链，副本保留排序规则、文件组等库级设置。
+            建库、写文件、写数据全部发生在<strong>目标服务器</strong>上，副本库名必须通过命名校验；
+            受保护库（<span th:each="db : ${protectedDatabases}" th:text="${db}" class="mono"></span>）永远不会被创建、删除或覆盖。
+        </div>
+    </div>
+
+    <!-- ============================== 备份还原设置 ============================== -->
+    <section class="card mt-16">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-copy"></i> 备份还原设置</div>
+            <div class="card__sub">备份源库 → 还原成目标服务器上的新副本库</div>
+            <div class="card__tools">
+                <span class="badge badge--soft-warn"><i class="bi bi-hdd-stack"></i> 会创建副本库</span>
+            </div>
+        </div>
+        <div class="card__body">
+            <div class="form-grid form-grid--two">
+                <div class="field">
+                    <label class="field__label" for="sourceProfile">源连接（备份来源）<span class="req">*</span></label>
+                    <select class="select" id="sourceProfile"></select>
+                    <div class="field__hint">只读打开；可在下面选择该连接上的任意数据库。</div>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="sourceDatabase">源数据库（要备份的库）<span class="req">*</span></label>
+                    <select class="select" id="sourceDatabase"></select>
+                    <div class="field__hint">默认取连接配置里的库；切换源连接会重新加载列表。</div>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="targetProfile">目标服务器（副本还原位置）<span class="req">*</span></label>
+                    <select class="select" id="targetProfile"></select>
+                    <div class="field__hint">副本会还原到这台服务器上；需要可写的连接（通常与源库在同一实例）。</div>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="newDatabaseName">副本数据库名称<span class="req">*</span></label>
+                    <div class="flex-row" style="gap:8px">
+                        <input class="input input--mono" id="newDatabaseName" placeholder="例如 scc_copy_20261030" style="flex:1 1 auto;min-width:0">
+                        <button type="button" class="btn btn--ghost" id="btnSuggestName" title="按源库名 + 当前时间生成建议名，填入后仍可修改">
+                            <i class="bi bi-magic"></i> 建议名称
+                        </button>
+                    </div>
+                    <div class="field__hint">由你自定义；仅允许字母、数字、下划线，且不能以数字开头、不能与受保护库同名。也可以点「建议名称」生成一个再改。</div>
+                </div>
+                <div class="field form-grid--full" id="backupPathField">
+                    <label class="field__label" for="backupFilePath">备份文件路径（服务器视角，可留空）</label>
+                    <input class="input input--mono" id="backupFilePath" placeholder="留空 = 实例默认备份目录\dbmerge_<源库名>_<时间戳>.bak">
+                    <div class="field__hint">必须是目标服务器上可写的位置；还原完成后默认保留 .bak，便于回滚或再次还原。</div>
+                </div>
+            </div>
+
+            <div class="flex-row mt-16" style="flex-wrap:wrap;gap:18px">
+                <label class="switch" title="如果同名数据库已存在，先删除再还原（危险，不可恢复）">
+                    <input type="checkbox" id="optDropIfExists">
+                    <span class="switch__track"></span>
+                    已存在则删除并还原
+                </label>
+                <div class="spacer"></div>
+                <button type="button" class="btn btn--ghost" id="btnListDatabases">
+                    <i class="bi bi-hdd-network"></i> 查看服务器上的数据库
+                </button>
+                <button type="button" class="btn btn--soft" id="btnPreflight">
+                    <i class="bi bi-clipboard-check"></i> 预检查
+                </button>
+                <button type="button" class="btn btn--primary" id="btnExecute">
+                    <i class="bi bi-play-fill"></i> 开始备份还原
+                </button>
+            </div>
+
+            <div class="mt-12 hidden" id="jobPanel">
+                <div class="job-row">
+                    <div class="job-row__head">
+                        <span class="job-row__title" id="jobTitle">备份还原副本库</span>
+                        <span class="job-row__time" id="jobTime"></span>
+                    </div>
+                    <div id="jobProgress"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================== 预检查结果 ============================== -->
+    <section class="card mt-16 hidden" id="planCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-clipboard-check"></i> 预检查结果</div>
+            <div class="card__tools">
+                <span class="badge" id="planBadge">-</span>
+            </div>
+        </div>
+        <div class="card__body">
+            <div id="planAlerts"></div>
+            <div class="kv-list mt-12" id="planSummary"></div>
+        </div>
+    </section>
+
+    <!-- ============================== 完成面板 ============================== -->
+    <section class="card mt-16 hidden" id="doneCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-check-circle"></i> 还原完成</div>
+        </div>
+        <div class="card__body">
+            <div class="alert alert--ok">
+                <i class="bi bi-check-circle"></i>
+                <div class="alert__body">
+                    <div class="alert__title" id="doneTitle">副本已创建</div>
+                    <span id="doneText"></span>
+                </div>
+            </div>
+            <div class="flex-row mt-16" style="gap:10px;flex-wrap:wrap">
+                <input class="input input--mono" id="newProfileName" style="max-width:320px"
+                       placeholder="连接配置名称（默认取库名）">
+                <button type="button" class="btn btn--soft" id="btnAddProfile">
+                    <i class="bi bi-plug"></i> 为副本创建连接配置
+                </button>
+                <a class="btn btn--ghost" th:href="@{/connections}">
+                    <i class="bi bi-list-ul"></i> 前往连接管理
+                </a>
+            </div>
+            <div class="field__hint mt-12">
+                创建连接配置后，到「表结构比对 / 数据比对」把<strong>副本指定为待升级库</strong>，
+                基准库选升级后的新库，即可逐项审阅差异；确认无误后到「合并向导」在副本上执行合并并导出正式脚本。
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================== 最近任务 ============================== -->
+    <section class="card mt-16">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-clock-history"></i> 最近的备份还原任务</div>
+            <div class="card__tools">
+                <a class="btn btn--xs btn--ghost" th:href="@{/jobs}">
+                    <i class="bi bi-arrow-up-right-square"></i> 任务中心
+                </a>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="table table--dense">
+                <thead>
+                <tr>
+                    <th style="width:110px">时间</th>
+                    <th>任务</th>
+                    <th style="width:110px">类型</th>
+                    <th style="width:100px">状态</th>
+                    <th class="num" style="width:90px">耗时</th>
+                    <th>结果 / 说明</th>
+                </tr>
+                </thead>
+                <tbody id="copyJobBody">
+                <tr th:if="${#lists.isEmpty(copyJobViews)}">
+                    <td colspan="6" class="table-empty"><i class="bi bi-inbox"></i> 还没有备份还原任务</td>
+                </tr>
+                <tr th:each="job : ${copyJobViews}">
+                    <td class="mono fs-12" th:text="${job.created}">—</td>
+                    <td th:text="${job.title}">任务</td>
+                    <td><span class="badge badge--muted">备份还原</span></td>
+                    <td>
+                        <span class="badge" th:classappend="${job.statusClass}" th:text="${job.statusLabel}">成功</span>
+                    </td>
+                    <td class="num" th:text="${job.durationText}">—</td>
+                    <td class="ellipsis" th:text="${job.message != null ? job.message : (job.resultId != null ? job.resultId : '—')}">—</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <script th:inline="javascript">
+        window.PAGE = {
+            profiles: /*[[${profileOptions}]]*/ [],
+            protectedDatabases: /*[[${protectedDatabases}]]*/ []
+        };
+    </script>
+    <script defer th:src="@{/js/pages/copy.js}"></script>
+</main>
+</body>
+</html>

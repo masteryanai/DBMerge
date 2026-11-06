@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page('合并引导','guide',~{::main})}">
+<body>
+<main>
+
+    <!-- ============================== 页头 ============================== -->
+    <div class="page-head">
+        <div class="page-head__main">
+            <h1><i class="bi bi-signpost-split"></i> 合并引导</h1>
+            <div class="page-head__desc">
+                按步骤在「旧库副本」上演练结构/数据合并，验证通过后导出正式脚本交 DBA 执行。
+            </div>
+        </div>
+        <div class="page-head__actions">
+            <button type="button" class="btn btn--ghost" id="btnPageHelp" title="使用帮助">
+                <i class="bi bi-question-lg"></i>
+            </button>
+            <button type="button" class="btn btn--ghost" id="btnRefresh">
+                <i class="bi bi-arrow-clockwise"></i> 刷新
+            </button>
+            <button type="button" class="btn btn--primary" id="btnStart">
+                <i class="bi bi-play-circle"></i> 开始进行数据库合并
+            </button>
+        </div>
+    </div>
+
+    <!-- ============================= 入口：选择方式 ============================= -->
+    <section class="card" id="introCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-1-circle"></i> 选择合并方式</div>
+            <div class="card__sub">不确定选哪个时，用第一种：先备份还原出一个副本，在副本上完整演练。</div>
+        </div>
+        <div class="card__body">
+            <div class="guide-modes" id="modeCards"></div>
+            <div class="guide-actions mt-16">
+                <button type="button" class="btn btn--primary" id="btnStartInline">
+                    <i class="bi bi-play-circle"></i> 开始进行数据库合并
+                </button>
+                <span class="guide-actions__hint" id="modeHint">请先选择一种合并方式</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- ================================ 向导 ================================ -->
+    <section class="card hidden" id="wizardCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-signpost-2"></i> <span id="wizardTitle">合并引导</span></div>
+            <div class="card__tools">
+                <span class="badge badge--muted" id="wizardModeBadge">—</span>
+                <span class="badge badge--muted" id="wizardStatusBadge">—</span>
+                <button type="button" class="btn btn--ghost btn--sm" id="btnExitGuide">
+                    <i class="bi bi-x-lg"></i> 退出引导
+                </button>
+            </div>
+        </div>
+        <div class="card__body">
+            <div class="guide-steps" id="guideSteps"></div>
+            <div class="mt-16 guide-step__body" id="stepBody"></div>
+        </div>
+        <div class="guide-busy hidden" id="guideBusy" role="status" aria-live="polite">
+            <div class="guide-busy__box">
+                <div class="guide-busy__ring"></div>
+                <div class="guide-busy__title" id="guideBusyTitle">正在处理…</div>
+                <div class="guide-busy__hint" id="guideBusyHint">请稍候，完成后会自动继续；处理期间请勿重复点击。</div>
+                <div class="progress progress--thick guide-busy__progress">
+                    <div class="progress__bar" id="guideBusyBar" style="width:0%"></div>
+                </div>
+                <div class="guide-busy__pct" id="guideBusyPct">0%</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================= 历史引导 ============================= -->
+    <section class="card" id="historyCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-clock-history"></i> 历史合并引导</div>
+            <div class="card__sub">记录保存在本地 data/guides，不写入任何数据库；可继续未完成的引导，或重新下载已导出的脚本。</div>
+        </div>
+        <div class="card__body" style="padding:0">
+            <table class="table table--dense guide-history">
+                <thead>
+                <tr>
+                    <th>创建时间</th>
+                    <th>合并方式</th>
+                    <th>基准库（期望）</th>
+                    <th>待升级库（演练）</th>
+                    <th>结构语句</th>
+                    <th>数据语句</th>
+                    <th>状态</th>
+                    <th>操作</th>
+                </tr>
+                </thead>
+                <tbody id="guideHistoryBody"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <script defer th:src="@{/js/pages/guide.js(v=20261106j)}"></script>
+</main>
+</body>
+</html>

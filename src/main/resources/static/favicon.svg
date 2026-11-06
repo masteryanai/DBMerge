@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DBMerge">
+  <defs>
+    <linearGradient id="dbm-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f6fed"/>
+      <stop offset="1" stop-color="#1e3a8a"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#dbm-bg)"/>
+  <g fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round">
+    <ellipse cx="24" cy="19" rx="12" ry="5"/>
+    <path d="M12 19v9c0 2.8 5.4 5 12 5s12-2.2 12-5v-9"/>
+    <path d="M12 28v9c0 2.8 5.4 5 12 5 2.4 0 4.6-.3 6.5-.9"/>
+    <ellipse cx="42" cy="37" rx="9" ry="3.8"/>
+    <path d="M33 37v10c0 2.1 4 3.8 9 3.8s9-1.7 9-3.8V37"/>
+  </g>
+  <path d="M35 22h12m-4-4 4 4-4 4" fill="none" stroke="#8ab4ff" stroke-width="2.4"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

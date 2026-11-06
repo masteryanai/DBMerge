@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org" th:fragment="page(pageTitle, activeNav, content)">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title th:text="${pageTitle} + ' · DBMerge'">DBMerge</title>
+    <link rel="icon" th:href="@{/favicon.svg}" type="image/svg+xml">
+    <link rel="stylesheet" th:href="@{/webjars/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css}">
+    <link rel="stylesheet" th:href="@{/css/icons.css}">
+    <link rel="stylesheet" th:href="@{/css/app.css(v=20261106h)}">
+    <script>
+        // 主题 / 密度 / 语言：在首屏渲染前恢复，避免闪烁
+        (function () {
+            var root = document.documentElement;
+            function read(key) {
+                try { return localStorage.getItem(key); } catch (e) { return null; }
+            }
+            var theme = read('dbm.theme') || 'light';
+            var density = read('dbm.density') || 'comfortable';
+            var lang = read('dbm.lang') || 'zh';
+            root.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
+            root.setAttribute('data-density', density === 'compact' ? 'compact' : 'comfortable');
+            root.setAttribute('lang', lang === 'en' ? 'en' : 'zh-CN');
+            window.DBM_PREFS = { theme: theme, density: density, lang: lang };
+
+            // embed=1：页面被主框架以标签页内嵌（iframe）打开，隐藏侧栏 / 顶栏，由外层标签栏负责导航
+            window.DBM_EMBED = /[?&]embed=1\b/.test(window.location.search);
+
+            // 侧边栏收起状态：在首屏渲染前恢复，避免布局闪动
+            try {
+                if (localStorage.getItem('dbm.sidebar.collapsed') === '1') {
+                    root.classList.add('sidebar-collapsed');
+                }
+            } catch (e) { /* 隐私模式下 localStorage 不可用时忽略 */ }
+        })();
+    </script>
+</head>
+<body th:classappend="${param.embed != null} ? 'embed-mode' : 'tabbed'">
+<div class="app">
+
+    <!-- ============================== 侧边栏 ============================== -->
+    <aside class="sidebar" th:unless="${param.embed != null}">
+        <div class="sidebar__brand">
+            <div class="sidebar__logo"><i class="bi bi-database-fill-gear"></i></div>
+            <div class="sidebar__brandtext">
+                <div class="sidebar__title">DBMerge</div>
+                <div class="sidebar__sub">Schema &amp; Data Compare</div>
+            </div>
+        </div>
+
+        <nav class="sidebar__nav" id="sidebarNav">
+            <div class="nav-group">开始</div>
+            <a class="nav-item" data-nav="guide" th:classappend="${activeNav == 'guide'} ? 'is-active'" th:href="@{/guide}" title="合并引导（一步步完成备份、结构合并、数据合并与整体导出）">
+                <i class="bi bi-signpost-split"></i><span>合并引导</span>
+            </a>
+
+            <div class="nav-group">概览</div>
+            <a class="nav-item" data-nav="dashboard" th:classappend="${activeNav == 'dashboard'} ? 'is-active'" th:href="@{/}" title="仪表盘">
+                <i class="bi bi-grid-1x2"></i><span>仪表盘</span>
+            </a>
+
+            <div class="nav-group">比对与同步</div>
+            <a class="nav-item" data-nav="schema" th:classappend="${activeNav == 'schema'} ? 'is-active'" th:href="@{/schema}" title="表结构比对">
+                <i class="bi bi-diagram-3"></i><span>表结构比对</span>
+            </a>
+            <a class="nav-item" data-nav="data" th:classappend="${activeNav == 'data'} ? 'is-active'" th:href="@{/data}" title="数据比对">
+                <i class="bi bi-table"></i><span>数据比对</span>
+            </a>
+
+            <div class="nav-group">数据库</div>
+            <a class="nav-item" data-nav="copy" th:classappend="${activeNav == 'copy'} ? 'is-active'" th:href="@{/copy}" title="备份还原副本（SSMS 备份 → 还原成新库）">
+                <i class="bi bi-files"></i><span>备份还原副本</span>
+            </a>
+            <a class="nav-item" data-nav="connections" th:classappend="${activeNav == 'connections'} ? 'is-active'" th:href="@{/connections}" title="连接管理">
+                <i class="bi bi-plug"></i><span>连接管理</span>
+            </a>
+
+            <div class="nav-group">系统</div>
+            <a class="nav-item" data-nav="jobs" th:classappend="${activeNav == 'jobs'} ? 'is-active'" th:href="@{/jobs}" title="任务中心">
+                <i class="bi bi-activity"></i><span>任务中心</span>
+                <span class="nav-item__badge" th:if="${activeJobCount != null and activeJobCount > 0}"
+                      th:text="${activeJobCount}">1</span>
+            </a>
+            <a class="nav-item" data-nav="cleanup" th:classappend="${activeNav == 'cleanup'} ? 'is-active'" th:href="@{/cleanup}" title="数据清理（删除本地的比对结果、脚本与记录，释放磁盘空间）">
+                <i class="bi bi-trash3"></i><span>数据清理</span>
+            </a>
+            <a class="nav-item" data-nav="audit" th:classappend="${activeNav == 'audit'} ? 'is-active'" th:href="@{/audit}" title="审计与安全">
+                <i class="bi bi-shield-check"></i><span>审计与安全</span>
+            </a>
+            <a class="nav-item" data-nav="help" th:classappend="${activeNav == 'help'} ? 'is-active'" th:href="@{/help}" title="使用说明">
+                <i class="bi bi-question-circle"></i><span>使用说明</span>
+            </a>
+        </nav>
+
+        <div class="sidebar__footer">
+            <button type="button" class="sidebar__collapse" id="sidebarCollapse"
+                    title="收起侧边栏（扩大作业空间）">
+                <i class="bi bi-chevron-double-left"></i><span>收起侧边栏</span>
+            </button>
+            <div class="safety-pill" title="源数据库连接在 JDBC 层被包装为只读，任何写语句会在发出前被拒绝">
+                <i class="bi bi-shield-lock-fill"></i>
+                <span>源库只读保护<br>已启用</span>
+            </div>
+        </div>
+    </aside>
+
+    <!-- =============================== 主体 =============================== -->
+    <div class="main">
+        <header class="topbar" th:unless="${param.embed != null}">
+            <div class="topbar__title" id="topbarTitle" th:text="${pageTitle}">页面</div>
+            <div class="topbar__crumb" th:if="${breadcrumb != null}">
+                <i class="bi bi-chevron-right"></i>
+                <span th:text="${breadcrumb}"></span>
+            </div>
+            <div class="topbar__spacer"></div>
+
+            <!-- 界面偏好：主题 / 密度 / 语言 -->
+            <div class="topbar__prefs">
+                <button type="button" class="icon-btn" id="btnThemeToggle"
+                        title="切换深色 / 浅色主题（Switch theme）" aria-label="切换主题">
+                    <i class="bi bi-moon-stars"></i>
+                </button>
+                <button type="button" class="icon-btn" id="btnDensityToggle"
+                        title="切换表格密度：舒适 / 紧凑（Toggle density）" aria-label="切换密度">
+                    <i class="bi bi-sliders"></i>
+                </button>
+                <button type="button" class="icon-btn" id="btnLangToggle"
+                        title="Switch language / 切换语言" aria-label="切换语言">
+                    <i class="bi bi-translate"></i>
+                    <span class="icon-btn__text" id="langLabel">中</span>
+                </button>
+            </div>
+
+            <a class="topbar__env" th:if="${activeJobCount != null and activeJobCount > 0}"
+               th:href="@{/jobs}" title="有任务正在执行">
+                <span class="dot dot--warn dot--pulse"></span>
+                <span th:text="${activeJobCount} + ' 个任务执行中'">任务</span>
+            </a>
+            <span class="topbar__env" title="旧数据库在整个工具中始终以只读方式访问">
+                <span class="dot dot--ok"></span>
+                <span>只读保护</span>
+            </span>
+            <span class="topbar__env" th:if="${appVersion != null}">
+                <i class="bi bi-info-circle"></i>
+                <span th:text="${appVersion}">v1.0</span>
+            </span>
+        </header>
+
+        <!-- 主框架：每个菜单页以标签页 + iframe 的形式打开，切换不整页刷新 -->
+        <div class="tabbar" id="tabbar" th:unless="${param.embed != null}">
+            <div class="tabbar__tabs" id="tabbarTabs"></div>
+            <div class="tabbar__spacer"></div>
+            <button type="button" class="tabbar__action" id="tabbarCloseAll" title="关闭全部标签页">
+                <i class="bi bi-x-square"></i><span>全部关闭</span>
+            </button>
+        </div>
+        <div class="tabframes" id="tabframes" th:unless="${param.embed != null}"></div>
+
+        <!-- 内嵌模式：直接渲染页面内容（无侧栏 / 顶栏 / 标签栏） -->
+        <div class="content" th:if="${param.embed != null}">
+            <th:block th:replace="${content}"></th:block>
+        </div>
+    </div>
+</div>
+
+<script th:src="@{/js/i18n.js}"></script>
+<script th:src="@{/js/app.js}"></script>
+<script th:inline="javascript">
+    window.DBM_CTX = {
+        dataDir: /*[[${dataDir}]]*/ './data',
+        activeJobs: /*[[${activeJobCount}]]*/ 0
+    };
+</script>
+</body>
+</html>

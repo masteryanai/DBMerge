@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page('合并向导','merge',~{::main})}">
+<body>
+<main>
+
+    <div class="page-head">
+        <div class="page-head__main">
+            <h1><i class="bi bi-list-check"></i> 合并向导</h1>
+            <div class="page-head__desc">
+                把「基准库（升级后的新库）」的结构与数据差异，作为有序步骤合并到「待升级库」（通常是旧库的副本）。
+                先在副本上完整演练：合并成功 → 用 WCS 等业务系统验证功能完整 → 验证通过后再导出带操作步骤的正式脚本，交由 DBA 在正式旧库执行。
+            </div>
+        </div>
+        <div class="page-head__actions">
+            <button class="btn btn--ghost" id="btnGuide"><i class="bi bi-question-circle"></i> 操作说明</button>
+            <button class="btn btn--ghost" id="btnRefreshHistory"><i class="bi bi-arrow-clockwise"></i> 刷新历史</button>
+        </div>
+    </div>
+
+    <!-- 一、准备合并 -->
+    <section class="card" id="prepareCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-1-circle"></i> 准备合并</div>
+            <div class="card__sub">选择一次结构比对 / 数据比对的结果，以及要改造的待升级库</div>
+            <div class="card__tools"><span class="badge badge--soft-warn"><i class="bi bi-pencil-square"></i> 会写入待升级库</span></div>
+        </div>
+        <div class="card__body">
+            <div class="form-grid">
+                <div class="field form-grid--full">
+                    <label class="field__label" for="schemaDiffId">结构比对结果</label>
+                    <select class="select" id="schemaDiffId">
+                        <option value="">（不使用结构比对）</option>
+                    </select>
+                    <div class="field__hint">在「表结构比对」里以 <b>基准库=升级后的新库</b>、<b>待升级库=旧库副本</b> 比对的结果。</div>
+                </div>
+                <div class="field form-grid--full">
+                    <label class="field__label" for="dataDiffId">数据比对结果</label>
+                    <select class="select" id="dataDiffId">
+                        <option value="">（不使用数据比对）</option>
+                    </select>
+                    <div class="field__hint">在「数据比对」里用同样的两个库比对的结果；只同步待插入 / 待更新行，删除行默认不同步。</div>
+                </div>
+            </div>
+
+            <div class="form-grid form-grid--two mt-16">
+                <div class="field">
+                    <label class="field__label" for="targetProfileId">待升级库（写入目标） <span class="req">*</span></label>
+                    <select class="select" id="targetProfileId"></select>
+                    <div class="field__hint">只能选择「旧库副本」类型的连接（备份还原产生）；正式旧库（升级目标）
+                        不允许直接合并，只能导出脚本交 DBA 执行。</div>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="targetDatabase">目标数据库名（可选）</label>
+                    <input class="input input--mono" id="targetDatabase" placeholder="留空 = 使用连接配置里的库">
+                    <div class="field__hint">同一个连接里想合并到别的库时填写；默认取连接配置的数据库。</div>
+                </div>
+            </div>
+
+            <div class="toolbar toolbar--soft mt-16">
+                <label class="switch" title="允许生成 DROP TABLE / DROP COLUMN 等删除语句">
+                    <input type="checkbox" id="optAllowDrops">
+                    <span class="switch__track"></span>
+                    <span class="fs-12">允许删除对象</span>
+                </label>
+                <label class="switch" title="类型收窄、NULL→NOT NULL 等破坏性变更仍会生成（标记为高风险）">
+                    <input type="checkbox" id="optAllowBreaking" checked>
+                    <span class="switch__track"></span>
+                    <span class="fs-12">允许破坏性变更</span>
+                </label>
+                <label class="switch"
+                       title="开启后数据合并的所有表放进一个事务：任意表失败会回滚本次全部已合并数据。大库会长时间锁表，建议只在演练时使用。">
+                    <input type="checkbox" id="optDataSingleTx" checked>
+                    <span class="switch__track"></span>
+                    <span class="fs-12">数据合并整库单事务</span>
+                </label>
+                <span class="toolbar__spacer"></span>
+                <button class="btn btn--primary" id="btnPrepare"><i class="bi bi-list-check"></i> 生成合并步骤</button>
+            </div>
+            <div class="muted fs-12 mt-8" id="prepareHint">结构合并会整体回滚；数据合并默认整库单事务（可关闭，改为按表提交）；默认只同步待插入 / 待更新行。</div>
+        </div>
+    </section>
+
+    <!-- 执行进度 -->
+    <section class="card hidden" id="jobCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-activity"></i> 合并执行中</div>
+            <div class="card__tools"><span class="badge badge--brand">请稍候</span></div>
+        </div>
+        <div class="card__body">
+            <div class="job-progress-row">
+                <div class="progress progress--thick"><div class="progress__bar" id="jobBar" style="width:0%"></div></div>
+                <span class="job-progress-row__pct" id="jobPct">0%</span>
+            </div>
+            <div class="muted fs-12 mt-8" id="jobMessage">准备中…</div>
+        </div>
+    </section>
+
+    <!-- 二、审阅步骤 -->
+    <section class="card hidden" id="reviewCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-2-circle"></i> 审阅合并步骤</div>
+            <div class="card__sub" id="reviewSub"></div>
+            <div class="card__tools" id="reviewBadge"></div>
+        </div>
+        <div class="card__body">
+            <div id="reviewAlerts"></div>
+            <div id="reviewSteps"></div>
+            <div class="alert alert--info mt-16">
+                <i class="bi bi-info-circle"></i>
+                <div class="alert__body">
+                    <div class="alert__title">先在副本上执行，验证通过后再导出正式脚本</div>
+                    在「待升级库」上执行 = 工具会按顺序执行比对产生的 SQL。执行成功后用 WCS 等业务系统验证功能完整；
+                    <strong>验证通过后</strong>，在下方「合并结果」里点「导出正式合并脚本」或「下载演练报告」，交由 DBA 在正式旧库按同样步骤执行。
+                    若升级分多次演练（例如先结构、后数据），可以在下方「历史合并记录」里勾选多次成功的演练，一次性合并导出成一份带中文段落说明的完整脚本。
+                </div>
+            </div>
+            <div class="toolbar toolbar--soft mt-16">
+                <button class="btn btn--danger" id="btnExecute"><i class="bi bi-play-circle"></i> 在待升级库执行合并</button>
+                <button class="btn btn--ghost" id="btnReset"><i class="bi bi-arrow-counterclockwise"></i> 重新准备</button>
+                <span class="toolbar__spacer"></span>
+                <span class="muted fs-12" id="reviewHint"></span>
+            </div>
+        </div>
+    </section>
+
+    <!-- 三、执行结果 -->
+    <section class="card hidden" id="resultCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-3-circle"></i> 合并结果</div>
+            <div class="card__tools" id="resultBadge"></div>
+        </div>
+        <div class="card__body">
+            <div id="resultAlert"></div>
+            <div id="resultSteps"></div>
+            <div class="toolbar toolbar--soft mt-16">
+                <button class="btn btn--primary" id="btnExportDone"><i class="bi bi-download"></i> 导出正式合并脚本</button>
+                <a class="btn btn--ghost" th:href="@{/schema}"><i class="bi bi-diagram-3"></i> 回到结构比对复核</a>
+                <a class="btn btn--ghost" th:href="@{/data}"><i class="bi bi-table"></i> 回到数据比对复核</a>
+                <span class="toolbar__spacer"></span>
+                <span class="muted fs-12" id="resultHint"></span>
+            </div>
+        </div>
+    </section>
+
+    <!-- 历史合并 -->
+    <section class="card">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-clock-history"></i> 历史合并记录</div>
+            <div class="card__sub">记录保存在本地 data/merge-runs，不写入任何数据库；勾选多次演练可合并导出成一份完整脚本</div>
+            <div class="card__tools">
+                <button type="button" class="btn btn--sm btn--primary hidden" id="btnExportCombined">
+                    <i class="bi bi-collection"></i> 合并导出脚本（已选 0 条）
+                </button>
+            </div>
+        </div>
+        <div class="card__body card__body--flush">
+            <div class="table-wrap">
+                <table class="table table--dense" id="historyTable">
+                    <thead>
+                    <tr>
+                        <th class="text-center" style="width:36px">
+                            <input type="checkbox" id="historyCheckAll" title="全选可合并导出的记录（仅执行成功）">
+                        </th>
+                        <th>创建时间</th>
+                        <th>合并任务</th>
+                        <th>基准库 → 待升级库</th>
+                        <th class="num">结构语句</th>
+                        <th class="num">数据行</th>
+                        <th>状态</th>
+                        <th>结果说明</th>
+                        <th class="text-right">操作</th>
+                    </tr>
+                    </thead>
+                    <tbody id="historyBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- 合并导出批次 -->
+    <section class="card">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-collection"></i> 合并导出批次</div>
+            <div class="card__sub">把多次成功的演练串成一份脚本后，这里会留下可追溯的批次记录（保存在本地 data/merge-batches），可随时再次下载</div>
+        </div>
+        <div class="card__body card__body--flush">
+            <div class="table-wrap">
+                <table class="table table--dense" id="batchTable">
+                    <thead>
+                    <tr>
+                        <th>创建时间</th>
+                        <th>段落数</th>
+                        <th>基准库 → 演练目标库</th>
+                        <th>正式执行目标</th>
+                        <th class="num">语句数</th>
+                        <th class="num">大小</th>
+                        <th class="text-right">操作</th>
+                    </tr>
+                    </thead>
+                    <tbody id="batchBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <script th:inline="javascript">
+        window.PAGE = {
+            profiles: /*[[${profileOptions}]]*/ []
+        };
+    </script>
+    <script defer th:src="@{/js/pages/merge.js(v=20261106a)}"></script>
+</main>
+</body>
+</html>
+

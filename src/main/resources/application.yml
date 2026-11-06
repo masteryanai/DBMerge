@@ -1,0 +1,94 @@
+server:
+  port: 8090
+  address: 127.0.0.1
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+  compression:
+    enabled: true
+
+spring:
+  application:
+    name: DBMerge
+  thymeleaf:
+    cache: false
+    encoding: UTF-8
+  mvc:
+    problemdetails:
+      enabled: false
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+      indent-output: true
+  web:
+    resources:
+      cache:
+        period: 0
+
+# ---------------------------------------------------------------------------
+# DBMerge tool configuration
+# ---------------------------------------------------------------------------
+dbmerge:
+  # Directory for the tool's own metadata store (connections, history, snapshots).
+  # Never points at a business database - always a local folder.
+  data-dir: "./data"
+  # Session/confirmed-action token lifetime (seconds).
+  confirm-token-ttl-seconds: 300
+  # Hard cap for rows compared in a single data-diff run per table (0 = unlimited).
+  data-diff-max-rows-per-table: 2000000
+  # Batch size for streaming reads / writes.
+  data-batch-size: 2000
+  # Tables matching any of these (regex, case-insensitive) are flagged as
+  # high risk: data sync for them requires an extra confirmation.
+  high-risk-table-patterns:
+    - ".*_AUD$"
+    - ".*_ARC$"
+    - ".*JOURNAL.*"
+    - ".*_HISTORY$"
+  # Databases that must never be written to, ever. The guard refuses any DDL/DML
+  # whose resolved target database name matches one of these entries.
+  protected-databases:
+    - scc
+  # Extra safety: refuse to run sync/DDL when the target connection is marked
+  # read-only in its profile.
+  require-writable-target: true
+  # Maximum number of difference rows kept in memory as a preview per table.
+  preview-row-limit: 200
+  # Maximum statements accepted in a single generated script.
+  max-statements-per-script: 200000
+  # Abort a job that runs longer than this.
+  job-timeout-minutes: 120
+
+  # Connection profiles created on the very first start only (profiles.json
+  # absent). The passwords below are encrypted immediately with secret.key and
+  # are never written to disk in plaintext by the tool.
+  seed-profiles:
+    - name: "scc（旧库 · 待升级）"
+      role: OLD
+      db-type: SQLSERVER
+      host: localhost
+      port: 1433
+      database: scc
+      username: scc
+      password: "Director3"
+      read-only: true
+      remark: "旧库：工具内永远只读；建议先复制成副本，在副本上演练升级"
+    - name: "scc_2（新库 · 基准/升级后）"
+      role: NEW
+      db-type: SQLSERVER
+      host: localhost
+      port: 1433
+      database: scc_2
+      username: scc
+      password: "Director3"
+      read-only: false
+      remark: "升级后的新库：结构/数据比对的基准（期望状态）"
+
+logging:
+  level:
+    root: INFO
+    com.dbm: INFO
+    org.springframework.web: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"

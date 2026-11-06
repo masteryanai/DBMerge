@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page('连接管理','connections',~{::main})}">
+<body>
+<main>
+
+    <div class="page-head">
+        <div class="page-head__main">
+            <h1><i class="bi bi-plug"></i>连接管理</h1>
+            <p class="page-head__desc">
+                维护旧数据库（源库，只读）与新数据库（目标库）的连接配置。密码使用本地密钥加密后保存在
+                <span class="mono">profiles.json</span> 中，页面上只显示打码密码，明文永不回显。
+            </p>
+        </div>
+        <div class="page-head__actions">
+            <button type="button" class="btn btn--ghost" id="refreshConnections">
+                <i class="bi bi-arrow-clockwise"></i>刷新
+            </button>
+            <button type="button" class="btn btn--primary" id="createConnection">
+                <i class="bi bi-plus-lg"></i>新建连接
+            </button>
+        </div>
+    </div>
+
+    <div class="alert alert--info mb-16">
+        <i class="bi bi-shield-lock"></i>
+        <div class="alert__body">
+            <div class="alert__title">安全规则</div>
+            类型为「正式旧库」的连接在 JDBC 层被强制包装为只读代理，任何 DDL / DML 在发出前即被拦截；
+            正式旧库会强制打开只读开关且不可关闭；只有「旧库副本」连接允许在界面执行合并演练。受保护数据库（如 scc）同样拒绝一切写入。
+        </div>
+    </div>
+
+    <div class="conn-grid" id="connectionGrid">
+        <div class="conn-card"
+             th:each="p : ${profiles}"
+             th:attr="data-id=${p.id},data-name=${p.name},data-role=${p.role},data-db-type=${p.dbType},data-db-type-label=${p.dbTypeLabel},data-host=${p.host},data-port=${p.port},data-database=${p.database},data-username=${p.username},data-readonly=${p.readOnly},data-jdbc-url=${p.jdbcUrl},data-oracle-sid=${p.oracleSid},data-remark=${p.remark},data-display=${p.displayName},data-parent-profile-id=${p.parentProfileId},data-copied-database=${p.copiedDatabase},data-backup-file-path=${p.backupFilePath}">
+            <div class="conn-card__head">
+                <span class="badge" th:classappend="${p.roleClass}" th:text="${p.roleShortLabel}"
+                      th:title="${p.roleLabel}">旧库</span>
+                <span class="conn-card__name" th:text="${p.name}" th:title="${p.profileLabel}">连接</span>
+                <span class="conn-card__type">
+                    <i class="bi bi-hdd-network"></i><span th:text="${p.dbTypeLabel}">SQL Server</span>
+                </span>
+            </div>
+
+            <div class="fs-11 text-muted" th:if="${p.role == 'REPLICA' and p.parentProfileId != null}">
+                <i class="bi bi-diagram-3"></i>
+                来源正式旧库：<span th:text="${profileNames != null and profileNames[p.parentProfileId] != null ? profileNames[p.parentProfileId] : p.parentProfileId}">来源</span>
+                <span th:if="${p.copiedAtText != null}" th:text="' · 副本创建于 ' + ${p.copiedAtText}"></span>
+            </div>
+
+            <div class="conn-card__url" th:text="${p.safeUrl}" th:title="${p.safeUrl}">jdbc:</div>
+
+            <div class="conn-card__meta">
+                <span>
+                    <i class="bi bi-database"></i>
+                    <span th:text="${p.resolvedDatabase != null ? p.resolvedDatabase : '（未指定数据库）'}"
+                          th:title="${p.resolvedDatabase}">db</span>
+                </span>
+                <span>
+                    <i class="bi bi-person"></i>
+                    <span th:text="${p.username}" th:title="${p.username}">user</span>
+                </span>
+                <span>
+                    <i class="bi bi-shield-check"></i>
+                    <span th:text="${p.readOnly ? '只读连接' : '可写连接'}">只读</span>
+                </span>
+                <span class="badge badge--warn" th:if="${p.protectedDatabase}" title="该数据库在受保护列表中，禁止任何写入">
+                    <i class="bi bi-lock-fill"></i>受保护库
+                </span>
+            </div>
+
+            <div class="conn-card__probe js-test-result"
+                 th:attr="data-state=${p.lastCheckOk == null ? 'idle' : (p.lastCheckOk ? 'ok' : 'error')}"
+                 th:title="${p.lastCheckMessage}">
+                <span class="dot" th:classappend="${p.lastCheckOk == null ? '' : (p.lastCheckOk ? 'dot--ok' : 'dot--danger')}"></span>
+                <span class="conn-card__probe-label"
+                      th:text="${p.lastCheckMessage != null ? p.lastCheckMessage : (p.lastCheckOk == null ? '' : (p.lastCheckOk ? '连接成功' : '连接失败'))}"></span>
+                <span class="conn-card__probe-meta" th:if="${p.lastCheckedAtText != null}" th:text="${p.lastCheckedAtText}"></span>
+            </div>
+
+            <div class="conn-card__foot">
+                <button type="button" class="btn btn--sm btn--soft js-test" th:attr="data-id=${p.id},data-name=${p.name}">
+                    <i class="bi bi-lightning-charge"></i>测试连接
+                </button>
+                <button type="button" class="btn btn--sm btn--ghost js-edit" th:attr="data-id=${p.id}">
+                    <i class="bi bi-pencil"></i>编辑
+                </button>
+                <span class="spacer"></span>
+                <button type="button" class="btn btn--sm btn--ghost js-dbs"
+                        th:attr="data-id=${p.id},data-name=${p.name}"
+                        title="列出该连接可见的数据库（只读查询）">
+                    <i class="bi bi-database-gear"></i>
+                </button>
+                <button type="button" class="btn btn--sm btn--ghost text-danger js-delete"
+                        th:attr="data-id=${p.id},data-name=${p.name}"
+                        title="删除连接">
+                    <i class="bi bi-trash3"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="empty hidden" id="connectionsEmpty">
+        <div class="empty__icon"><i class="bi bi-plug"></i></div>
+        <div class="empty__title">还没有任何数据库连接</div>
+        <div class="empty__desc">至少需要一个「旧」库和一个「新」库连接才能开始比对。点击右上角的「新建连接」添加。</div>
+        <button type="button" class="btn btn--primary" data-action="create">
+            <i class="bi bi-plus-lg"></i>新建连接
+        </button>
+    </div>
+
+    <!-- 新建 / 编辑连接的表单模板：由 connections.js 克隆进弹窗，避免手动拼接表单 -->
+    <div id="connectionFormTpl" class="hidden" aria-hidden="true">
+        <form id="connectionForm" novalidate>
+            <input type="hidden" id="fId" name="id">
+            <div class="alert alert--danger hidden mb-12" id="connectionFormError"></div>
+            <div class="form-grid form-grid--two">
+                <div class="field">
+                    <label class="field__label" for="fName">连接名称<span class="req">*</span></label>
+                    <input class="input" id="fName" name="name" maxlength="60" placeholder="例如：新数据库 scc_2" autocomplete="off">
+                    <div class="field__hint">用于在列表与比对页面中识别该连接。</div>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="fRole">在本次作业中的类型<span class="req">*</span></label>
+                    <select class="select" id="fRole" name="role">
+                        <option th:each="r : ${roles}" th:value="${r.value}" th:text="${r.label}">旧</option>
+                    </select>
+                    <div class="field__hint">「旧」= 源数据库，工具内强制只读；「新」= 升级后的目标库。</div>
+                </div>
+
+                <div class="field">
+                    <label class="field__label" for="fDbType">数据库类型<span class="req">*</span></label>
+                    <select class="select" id="fDbType" name="dbType">
+                        <option th:each="t : ${dbTypes}" th:value="${t.value}" th:text="${t.label}"
+                                th:attr="data-port=${t.defaultPort}">SQL Server</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="fHost">主机<span class="req">*</span></label>
+                    <input class="input" id="fHost" name="host" maxlength="200" placeholder="127.0.0.1 或实例名">
+                </div>
+
+                <div class="field">
+                    <label class="field__label" for="fPort">端口</label>
+                    <input class="input" id="fPort" name="port" type="number" min="1" max="65535" placeholder="留空使用该类型默认端口">
+                </div>
+                <div class="field">
+                    <label class="field__label" for="fDatabase">数据库名<span class="req">*</span></label>
+                    <input class="input" id="fDatabase" name="database" maxlength="128" placeholder="例如：scc_2">
+                </div>
+
+                <div class="field">
+                    <label class="field__label" for="fUsername">用户名<span class="req">*</span></label>
+                    <input class="input" id="fUsername" name="username" maxlength="128" autocomplete="off">
+                </div>
+                <div class="field">
+                    <label class="field__label" for="fPassword">密码</label>
+                    <input class="input" id="fPassword" name="password" type="password" maxlength="200"
+                           autocomplete="new-password" placeholder="留空 = 保留原密码">
+                    <div class="field__hint">新建连接必填；编辑时留空表示不修改。密码只会加密保存，不会回显。</div>
+                </div>
+
+                <div class="field form-grid--full">
+                    <label class="field__label" for="fJdbcUrl">自定义 JDBC URL（可选）</label>
+                    <input class="input input--mono" id="fJdbcUrl" name="jdbcUrl" maxlength="500"
+                           placeholder="留空则按上方主机 / 端口 / 数据库自动拼接">
+                    <div class="field__hint">填写后将忽略上方主机与数据库名的自动拼接，可直接指定 instanceName 等参数。</div>
+                </div>
+
+                <div class="field form-grid--full">
+                    <label class="switch" id="fReadOnlyWrap">
+                        <input type="checkbox" id="fReadOnly" name="readOnly">
+                        <span class="switch__track"></span>
+                        <span>只读连接（正式旧库角色强制开启）</span>
+                    </label>
+                    <div class="field__hint" id="fReadOnlyHint">只读连接禁止一切写入；正式旧库角色由安全策略强制只读。</div>
+                </div>
+
+                <div class="field form-grid--full" id="fReplicaFields">
+                    <div class="alert alert--info mb-12">
+                        <div class="alert__title"><i class="bi bi-diagram-3"></i> 旧库副本的关联信息</div>
+                        <div>副本由「备份还原副本」产生，必须绑定它对应的正式旧库；导出正式脚本时，程序会据此自动带出正式执行目标，无需手工填写。</div>
+                    </div>
+                    <div class="form-grid">
+                        <div class="field">
+                            <label class="field__label" for="fParentProfileId">来源正式旧库<span class="req">*</span></label>
+                            <select class="select" id="fParentProfileId" name="parentProfileId">
+                                <option value="">请选择来源正式旧库连接</option>
+                                <option th:each="p : ${profiles}" th:if="${p.role == 'OLD'}"
+                                        th:value="${p.id}" th:text="${p.name}">旧库连接</option>
+                            </select>
+                            <div class="field__hint">该副本是从哪个正式旧库备份还原出来的。</div>
+                        </div>
+                        <div class="field">
+                            <label class="field__label" for="fCopiedDatabase">副本对应的源库名</label>
+                            <input class="input" id="fCopiedDatabase" name="copiedDatabase" maxlength="128"
+                                   placeholder="例如：scc">
+                            <div class="field__hint">一般与数据库名相同，留空也没关系。</div>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label class="field__label" for="fBackupFilePath">备份文件（可选）</label>
+                        <input class="input input--mono" id="fBackupFilePath" name="backupFilePath" maxlength="500"
+                               placeholder="还原时使用的 .bak 路径">
+                        <div class="field__hint">用于留痕：脚本回滚或重新还原时可以直接找到该备份。</div>
+                    </div>
+                </div>
+
+                <div class="field form-grid--full" id="fOracleSidField">
+                    <label class="checkbox">
+                        <input type="checkbox" id="fOracleSid" name="oracleSid">
+                        使用 Oracle SID 方式连接（仅 Oracle 有效）
+                    </label>
+                </div>
+
+                <div class="field form-grid--full">
+                    <label class="field__label" for="fRemark">备注</label>
+                    <textarea class="textarea" id="fRemark" name="remark" maxlength="500"
+                              placeholder="例如：升级前备份库，只读访问"></textarea>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- defer：页面脚本先于 app.js 出现在 DOM 中，必须延后到文档解析完成（app.js 之后）再执行 -->
+    <script defer th:src="@{/js/pages/connections.js}"></script>
+</main>
+</body>
+</html>
