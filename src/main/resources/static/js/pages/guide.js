@@ -343,9 +343,10 @@
         $('guideSteps').innerHTML = steps.map((s, i) => {
             const done = stepDone(guide, s.key) || i < idx;
             const cls = s.key === current ? 'is-active' : (done ? 'is-done' : '');
-            const clickable = i < idx ? ' is-clickable' : '';
+            const canBack = i < idx && s.key !== 'prepare';
+            const clickable = canBack ? ' is-clickable' : '';
             const no = done && s.key !== current ? '<i class="bi bi-check2"></i>' : String(i + 1);
-            const attr = i < idx ? ' data-step="' + s.key + '" title="回退到「' + esc(s.title) + '」"' : '';
+            const attr = canBack ? ' data-step="' + s.key + '" title="回退到「' + esc(s.title) + '」"' : '';
             return '<span class="guide-step ' + cls + clickable + '"' + attr + '><span class="guide-step__no">' + no + '</span>' + esc(s.title) + '</span>';
         }).join('');
         $('guideSteps').querySelectorAll('.guide-step[data-step]').forEach((el) => {
@@ -885,6 +886,12 @@
             if (extra) state.schemaIgnored.add(t.key);
             state.schemaTables.set(t.key, !extra);
         });
+        const saved = state.guide && state.guide.ignoredSchemaKeys;
+        if (saved && saved.length) {
+            state.schemaIgnored = new Set(saved);
+            state.schemaTables = new Map();
+            changedSchemaTables(diff).forEach((t) => state.schemaTables.set(t.key, !state.schemaIgnored.has(t.key)));
+        }
     }
 
     function visibleSchemaTables(diff) {
@@ -894,6 +901,20 @@
             .filter((t) => (ignoredView ? state.schemaIgnored.has(t.key) : !state.schemaIgnored.has(t.key)))
             .filter((t) => !q || String(t.key).toLowerCase().indexOf(q) >= 0)
             .sort((a, b) => String(a.key).localeCompare(String(b.key)));
+    }
+
+    let ignoredSyncTimer = null;
+    function syncGuideIgnored() {
+        const g = state.guide;
+        if (!g || !g.id) return;
+        clearTimeout(ignoredSyncTimer);
+        ignoredSyncTimer = setTimeout(() => {
+            const dataKeys = Array.from(state.dataTables.entries()).filter(([, v]) => v === false).map(([k]) => k);
+            DBM.post('/api/guide/' + encodeURIComponent(g.id) + '/ignored', {
+                schemaKeys: Array.from(state.schemaIgnored),
+                dataTableKeys: dataKeys
+            }).catch(() => {});
+        }, 300);
     }
 
     function setSchemaIgnored(keys, ignored) {
@@ -906,6 +927,7 @@
                 state.schemaTables.set(key, true);
             }
         });
+        syncGuideIgnored();
     }
 
     function schemaSelectedKeys(diff) {
@@ -1631,6 +1653,7 @@
         const url = '/api/data/diff/' + encodeURIComponent(g.dataDiffId) + '/tables/' + (ignored ? 'ignore' : 'unignore');
         DBM.post(url, { tableKeys: keys }).then((res) => {
             keys.forEach((key) => state.dataTables.set(key, !ignored));
+            syncGuideIgnored();
             if (res && typeof res.ignoredTables === 'number') {
                 // 以服务端返回为准，稍后重新拉取 diff 刷新
             }

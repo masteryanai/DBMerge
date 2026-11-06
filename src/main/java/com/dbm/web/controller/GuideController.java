@@ -126,6 +126,26 @@ public class GuideController {
         return detail(guide);
     }
 
+    @PostMapping("/api/guide/{id}/ignored")
+    @ResponseBody
+    public Map<String, Object> ignored(@PathVariable String id, @RequestBody(required = false) Map<String, Object> body) {
+        return detail(guideService.saveIgnored(id, strList(body, "schemaKeys"), strList(body, "dataTableKeys")));
+    }
+
+    private static List<String> strList(Map<String, Object> body, String key) {
+        Object value = body == null ? null : body.get(key);
+        if (!(value instanceof List<?> list)) {
+            return List.of();
+        }
+        List<String> out = new java.util.ArrayList<>();
+        for (Object item : list) {
+            if (item != null) {
+                out.add(String.valueOf(item));
+            }
+        }
+        return out;
+    }
+
     @PostMapping("/api/guide/{id}/finalize")
     @ResponseBody
     public Map<String, Object> finalizeGuide(@PathVariable String id,
@@ -203,6 +223,8 @@ public class GuideController {
         item.put("schemaHighRiskCount", guide.getSchemaHighRiskCount());
         item.put("schemaExecuted", guide.isSchemaExecuted());
         item.put("dataDiffId", guide.getDataDiffId());
+        item.put("ignoredSchemaKeys", guide.getIgnoredSchemaKeys());
+        item.put("ignoredDataTableKeys", guide.getIgnoredDataTableKeys());
         item.put("dataAffectedRows", guide.getDataAffectedRows());
         item.put("dataExecuted", guide.isDataExecuted());
         item.put("extraStructureSourceId", guide.getExtraStructureSourceId());

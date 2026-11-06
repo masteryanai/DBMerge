@@ -130,6 +130,9 @@ public class MergeGuideService {
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("未知步骤：" + stageText);
         }
+        if (target == MergeGuide.Stage.PREPARE) {
+            throw new IllegalArgumentException("只能回退到「结构合并」或「数据合并」；如需更换数据库请新建合并引导。");
+        }
         MergeGuide.Stage current = guide.getStage() == null ? MergeGuide.Stage.PREPARE : guide.getStage();
         if (target.ordinal() >= current.ordinal()) {
             throw new IllegalArgumentException("只能回退到当前步骤之前的步骤。");
@@ -160,6 +163,61 @@ public class MergeGuideService {
         guides.save(guide);
         audit.info("GUIDE_BACK", id, "回退到=" + target + " 原阶段=" + current);
         return guide;
+    }
+
+    /** 保存本引导内用户忽略的结构对象/数据表集合（整表覆盖）。 */
+    public MergeGuide saveIgnored(String id, java.util.List<String> schemaKeys, java.util.List<String> dataTableKeys) {
+        MergeGuide guide = guides.findRequired(id);
+        guide.setIgnoredSchemaKeys(normalizeKeys(schemaKeys));
+        guide.setIgnoredDataTableKeys(normalizeKeys(dataTableKeys));
+        touch(guide);
+        guides.save(guide);
+        audit.info("GUIDE_IGNORED", id, "结构=" + guide.getIgnoredSchemaKeys().size() + " 数据=" + guide.getIgnoredDataTableKeys().size());
+        String dataDiffId = guide.getDataDiffId();
+        if (dataDiffId != null && !dataDiffId.isEmpty()) {
+            dataDiffs.find(dataDiffId).ifPresent(diff -> applyIgnoredToDataDiff(guide, diff, true));
+        }
+        return guide;
+    }
+
+    /** 新数据比对挂到引导时，套用引导里保存的忽略表集合。 */
+    private void applyIgnoredToDataDiff(MergeGuide guide, DataDiff diff) {
+        applyIgnoredToDataDiff(guide, diff, false);
+    }
+
+    private void applyIgnoredToDataDiff(MergeGuide guide, DataDiff diff, boolean force) {
+        java.util.List<String> saved = guide.getIgnoredDataTableKeys();
+        if (diff == null || saved == null) {
+            return;
+        }
+        if (saved.isEmpty() && !force) {
+            return;
+        }
+        java.util.Set<String> ignored = new java.util.HashSet<>(saved);
+        boolean changed = false;
+        for (com.dbm.domain.TableDataDiff table : diff.getTables()) {
+            boolean want = ignored.contains(table.key());
+            if (table.isIgnored() != want) {
+                table.setIgnored(want);
+                changed = true;
+            }
+        }
+        if (changed) {
+            dataDiffs.save(diff);
+        }
+    }
+
+    private static java.util.List<String> normalizeKeys(java.util.List<String> keys) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (keys == null) {
+            return out;
+        }
+        for (String key : keys) {
+            if (key != null && !key.isBlank() && !out.contains(key.trim())) {
+                out.add(key.trim());
+            }
+        }
+        return out;
     }
 
     public MergeGuide find(String id) {
@@ -214,6 +272,7 @@ public class MergeGuideService {
             if (dataDiffId != null) {
                 DataDiff diff = dataDiffs.findRequired(dataDiffId);
                 guide.setDataDiffId(diff.getId());
+                applyIgnoredToDataDiff(guide, diff);
                 adoptProfilesFromDiff(guide, diff.getOldProfileId(), diff.getNewProfileId());
                 touched = true;
             }

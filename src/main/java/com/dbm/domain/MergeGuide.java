@@ -102,6 +102,14 @@ public class MergeGuide {
     private Long finalBytes;
     private Instant exportedAt;
 
+    /** 结构合并步骤中用户忽略的对象 key（跨重新比对保留） */
+    @Builder.Default
+    private List<String> ignoredSchemaKeys = new ArrayList<>();
+
+    /** 数据合并步骤中用户忽略的表 key（跨重新比对保留） */
+    @Builder.Default
+    private List<String> ignoredDataTableKeys = new ArrayList<>();
+
     @Builder.Default
     private List<String> warnings = new ArrayList<>();
 
