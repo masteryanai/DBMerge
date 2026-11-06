@@ -1914,7 +1914,7 @@
         }).join('');
         const more = (pre.conflicts || []).length > 6
             ? '<div class="muted fs-12 mt-4">…共 ' + num(pre.conflicts.length) + ' 处冲突</div>' : '';
-        const partial = pre.partial
+        const partial = pre.truncated
             ? '<div class="muted fs-12 mt-4">预检只覆盖了部分表（' + num(pre.checkedTables) + '/' + num(pre.candidateTables) + ' 张），仍可能有其它冲突。</div>' : '';
         return '<div>以下表的待插入行，其唯一键值在待升级库中已存在（数据比对按主键匹配，无法在比对阶段发现）：</div>'
             + '<div class="precheck-list">' + list + '</div>' + more + partial
@@ -1942,9 +1942,20 @@
             postData(body, false);
             return;
         }
+        const preBtn = $('gBtnDataApply');
+        if (!$('gIncInserts').checked) {
+            // 没勾「待插入」时不会插入新行，唯一键预检没有意义。
+            postData(body, true);
+            return;
+        }
+        setBusy(preBtn, true);
         DBM.post('/api/guide/' + encodeURIComponent(state.guide.id) + '/precheck-data', body)
             .then((pre) => {
+                setBusy(preBtn, false);
                 if (!pre || !pre.conflicts || !pre.conflicts.length) {
+                    if (pre && pre.truncated) {
+                        DBM.toast('唯一键预检只覆盖了部分表（' + num(pre.checkedTables) + '/' + num(pre.candidateTables) + ' 张），仍可能有冲突。', 'warn', 8000);
+                    }
                     postData(body, true);
                     return;
                 }
@@ -1954,15 +1965,22 @@
                     size: 'modal--wide',
                     confirmText: '仍然继续执行',
                     tone: 'danger'
-                }).then((ok) => { if (ok) postData(body, true); });
+                }).then((ok) => {
+                    if (ok) {
+                        body.ignoreUniqueConflicts = true;
+                        postData(body, true);
+                    }
+                });
             })
             .catch((e) => {
+                setBusy(preBtn, false);
                 DBM.toast('唯一键预检未完成：' + e.message + '；继续执行仍可能遇到唯一键冲突。', 'warn', 8000);
                 postData(body, true);
             });
     }
 
     function postData(body, execute) {
+        const btn = execute ? $('gBtnDataApply') : $('gBtnDataSave');
         setBusy(btn, true);
         showBusy(execute ? '正在执行数据合并…' : '正在生成数据脚本…',
             execute ? '数据合并执行中；' + (body.singleTransaction ? '整库单事务，任一表失败会回滚本次全部数据' : '按表提交，失败的表会单独回滚') + '；请勿重复点击。'

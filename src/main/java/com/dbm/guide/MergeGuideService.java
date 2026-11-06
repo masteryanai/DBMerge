@@ -431,26 +431,37 @@ public class MergeGuideService {
                 : str(body, "dataDiffId"));
         Profile target = requireWritableTarget(guide);
         DataSelection selection = dataSelection(body);
+        if (!selection.isIncludeInserts()) {
+            Map<String, Object> skipped = new LinkedHashMap<>();
+            skipped.put("ok", true);
+            skipped.put("candidateTables", 0);
+            skipped.put("checkedTables", 0);
+            skipped.put("conflictRows", 0);
+            skipped.put("truncated", false);
+            skipped.put("conflicts", new ArrayList<>());
+            skipped.put("skipped", "未勾选「待插入行」，无需做唯一键预检。");
+            return skipped;
+        }
         UniqueKeyPrecheckService.Report report = precheckService.precheck(target, diff, selection);
+        audit.info("GUIDE_PRECHECK", guide.getId(), "diff=" + diff.getId()
+                + " 候选=" + report.candidateTables() + " 已查=" + report.checkedTables()
+                + " 冲突行=" + report.conflictRows() + (report.truncated() ? " truncated" : ""));
 
         List<Map<String, Object>> conflicts = new ArrayList<>();
         for (UniqueKeyPrecheckService.Conflict conflict : report.conflicts()) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("table", conflict.table());
             item.put("indexName", conflict.indexName());
-            item.put("columns", conflict.columns());
             item.put("sampleKey", conflict.sampleKey());
             item.put("conflictRows", conflict.conflictRows());
             conflicts.add(item);
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("ok", true);
-        result.put("diffId", diff.getId());
         result.put("candidateTables", report.candidateTables());
         result.put("checkedTables", report.checkedTables());
         result.put("conflictRows", report.conflictRows());
-        result.put("partial", report.truncated());
-        result.put("skippedTables", report.skippedTables());
+        result.put("truncated", report.truncated());
         result.put("conflicts", conflicts);
         return result;
     }
@@ -478,6 +489,26 @@ public class MergeGuideService {
 
         boolean execute = bool(body, "execute", false);
         DataSelection selection = dataSelection(body);
+
+        // 执行前的服务端兜底：浏览器已做过预检并让用户确认，但直接调用 API 时也要挡住。
+        if (execute && selection.isIncludeInserts() && !bool(body, "ignoreUniqueConflicts", false)) {
+            UniqueKeyPrecheckService.Report pre = precheckService.precheck(target, diff, selection);
+            if (!pre.conflicts().isEmpty()) {
+                StringBuilder msg = new StringBuilder("检测到唯一键冲突，已阻止执行：");
+                int shown = 0;
+                for (UniqueKeyPrecheckService.Conflict c : pre.conflicts()) {
+                    if (shown++ >= 3) {
+                        msg.append("；…");
+                        break;
+                    }
+                    msg.append("；").append(c.table()).append(" / ").append(c.indexName())
+                            .append(" 约 ").append(c.conflictRows()).append(" 行")
+                            .append(c.sampleKey() == null ? "" : "（样例 " + c.sampleKey() + "）");
+                }
+                msg.append("。请排除这些表，或在界面上确认后以 ignoreUniqueConflicts=true 继续。");
+                throw new IllegalArgumentException(msg.toString());
+            }
+        }
 
         SqlScript script = dataScripts.buildScript(diff, selection, target.getDbType(),
                 target.getDatabase(), baseline.getDatabase());

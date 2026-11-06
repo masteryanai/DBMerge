@@ -278,6 +278,7 @@ data/
 | GET | `/api/databases?profileId=` | 源连接下的数据库清单（引导 COPY 方式选择备份源库用） |
 | POST | `/api/guide/{id}/structure` | 结构合并：生成并保存结构脚本；`execute=true` 时同时在待升级库执行（后台同步执行） |
 | POST | `/api/guide/{id}/data` | 数据合并：生成并保存数据脚本；`execute=true` 时执行（可选「整库单事务」） |
+| POST | `/api/guide/{id}/precheck-data` | 唯一键预检：返回将插入行在待升级库中与唯一约束冲突的表/索引/样例（界面在执行数据合并前调用；`execute=true` 且未带 `ignoreUniqueConflicts=true` 时服务端也会兜底拦截） |
 | POST | `/api/guide/{id}/finalize` | 整体导出：拼接结构+数据脚本、可写正式目标库名与 `USE`、数据-only 时可拼接历史结构脚本 |
 | GET | `/api/guide/{id}/script/{kind}` / `/api/guide/{id}/final` | 下载单步脚本（structure/data）或最终整体脚本 |
 | GET | `/api/guide/structure-sources` / `DELETE /api/guide/{id}` | 可拼接的结构脚本来源列表 / 删除引导（仅本地文件） |

@@ -1214,6 +1214,9 @@
         '（仅展示 · 未开启同步）': ' (display only · sync off)',
         '仅删除未开启同步': 'deletes-only (sync off)',
         '待删除行（仅展示 · 未开启同步）': 'Rows to delete (display only · sync off)',
+        '以下表的待插入行，其唯一键值在待升级库中已存在（数据比对按主键匹配，无法在比对阶段发现）：': 'Rows to insert in these tables hit existing unique-key values in the target database (the diff matches by primary key, so this cannot be detected during comparison):',
+        '继续执行会在运行期报唯一键错误并回滚；建议先排除这些表，或清理副本库中的冲突行。仍然继续吗？': 'Continuing fails at runtime with a unique-key error and rolls back. Exclude these tables or clean the conflicting rows in the copy first. Continue anyway?',
+        '仍然继续执行': 'Continue anyway',
     };
     /* @DICT-END */
 
@@ -1290,6 +1293,12 @@
         , { re: /^源=(\S+) 目标服务器=(\S+) 表=(\d+)$/, to: 'source=$1 target server=$2 tables=$3' }
         , { re: /^连接成功，耗时 (\d+) ms，数据库=(.+)$/, to: 'Connected in $1 ms, database=$2' }
         , { re: /^以「(.+)」为基准（期望数据），比对「(.+)」的数据差异。默认只同步待插入 \/ 待更新行；仅创建\/修改时间不同的表会自动忽略。$/, to: 'Baseline "$1" (expected data) vs "$2". Only insert/update rows are synced by default; tables whose only change is create/modify timestamps are ignored automatically.' }
+        , { re: /^约 ([\d,]+) 行$/, to: '~ $1 rows' }
+        , { re: /^样例 (.+)$/, to: 'Sample $1' }
+        , { re: /^索引 (.+)$/, to: 'Index $1' }
+        , { re: /^…共 ([\d,]+) 处冲突$/, to: '… $1 conflicts in total' }
+        , { re: /^预检只覆盖了部分表（(\d+)\/(\d+) 张），仍可能有其它冲突。$/, to: 'Precheck covered only part of the tables ($1/$2); other conflicts may remain.' }
+        , { re: /^唯一键预检未完成：(.+?)；继续执行仍可能遇到唯一键冲突。$/, to: 'Unique-key precheck failed: $1; continuing may still hit unique-key conflicts.' }
     ];
 
     function translateDynamic(key) {
