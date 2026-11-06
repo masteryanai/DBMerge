@@ -3,6 +3,7 @@ package com.dbm.ddl;
 import com.dbm.config.DbMergeProperties;
 import com.dbm.diff.DataRowStore;
 import com.dbm.domain.ColumnValueChange;
+import com.dbm.domain.ConflictDecision;
 import com.dbm.domain.DataDiff;
 import com.dbm.domain.DbType;
 import com.dbm.domain.RowChangeType;
@@ -10,6 +11,7 @@ import com.dbm.domain.RowDiff;
 import com.dbm.domain.SqlScript;
 import com.dbm.domain.SqlStatement;
 import com.dbm.domain.TableDataDiff;
+import com.dbm.domain.UniqueKeyConflict;
 import com.dbm.jdbc.DbDialect;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -54,6 +56,13 @@ public class DataScriptServiceImpl implements DataScriptService {
     @Override
     public SqlScript buildScript(DataDiff diff, DataSelection selection, DbType targetDialect,
                                  String targetDatabase, String sourceDatabase) {
+        return buildScript(diff, selection, targetDialect, targetDatabase, sourceDatabase, List.of());
+    }
+
+    @Override
+    public SqlScript buildScript(DataDiff diff, DataSelection selection, DbType targetDialect,
+                                 String targetDatabase, String sourceDatabase,
+                                 List<ConflictDecision> conflictDecisions) {
         if (diff == null) {
             throw new IllegalArgumentException("数据差异不能为空，请先执行数据比对");
         }
@@ -65,6 +74,7 @@ public class DataScriptServiceImpl implements DataScriptService {
         List<SqlStatement> statements = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         int maxStatements = properties.getMaxStatementsPerScript();
+        List<ConflictDecision> decisions = conflictDecisions == null ? List.of() : conflictDecisions;
 
         DataRowStore store = dataRowStoreProvider == null ? null : dataRowStoreProvider.getIfAvailable();
         if (store == null && diff.hasChanges()) {
@@ -84,9 +94,10 @@ public class DataScriptServiceImpl implements DataScriptService {
             int tableRows = 0;
             int tableLimit = effective.getMaxRowsPerTable();
 
-            // INSERT：新库缺失的行，取旧库期望值
+            // INSERT：新库缺失的行，取旧库期望值；已裁决的唯一键冲突行改写为 UPDATE / 重映射
             if (effective.isIncludeInserts() && table.getInserted() != 0) {
                 List<RowDiff> rows = readRows(diff, table, store, RowChangeType.INSERT, warnings);
+                int undecided = 0;
                 for (RowDiff row : rows) {
                     if (tableLimit > 0 && tableRows >= tableLimit) {
                         warnings.add("表 " + table.displayName() + " 差异行超过 maxRowsPerTable="
@@ -97,12 +108,33 @@ public class DataScriptServiceImpl implements DataScriptService {
                         warnings.add("数据脚本语句数达到上限 " + maxStatements + "，后续差异已截断");
                         break;
                     }
+                    ConflictRoute route = conflictRoute(table, row, decisions);
+                    if (route != null && route.decision() == null) {
+                        undecided++;
+                        continue;
+                    }
+                    if (route != null) {
+                        List<SqlStatement> rewritten = conflictStatements(targetDialect, table, row, route, warnings);
+                        if (rewritten.isEmpty()) {
+                            continue;
+                        }
+                        for (SqlStatement statement : rewritten) {
+                            statement.setSection(section);
+                            statements.add(statement);
+                        }
+                        tableRows++;
+                        continue;
+                    }
                     SqlStatement statement = insertStatement(targetDialect, table, row, warnings);
                     if (statement != null) {
                         statement.setSection(section);
                         statements.add(statement);
                         tableRows++;
                     }
+                }
+                if (undecided > 0) {
+                    warnings.add("表 " + table.displayName() + " 有 " + undecided
+                            + " 行唯一键冲突尚未裁决，已跳过对应 INSERT；请先在「冲突裁决」里处理");
                 }
             }
             // UPDATE：值不同的行，SET 用新值（旧库期望值）
@@ -214,6 +246,222 @@ public class DataScriptServiceImpl implements DataScriptService {
                 .sql(sql)
                 .enabled(true)
                 .build();
+    }
+
+    // ------------------------------------------------- 唯一键冲突裁决改写（#9）
+
+    /** 一行 INSERT 命中唯一键冲突：携带命中的索引与（可能为空的）裁决。 */
+    private record ConflictRoute(UniqueKeyConflict conflict, ConflictDecision decision) {
+    }
+
+    /**
+     * 判断该插入行是否落在某个唯一键冲突分组内；命中后按「单键裁决 → 整组裁决」顺序找裁决，
+     * 都没有则返回 decision=null（表示冲突未裁决）。
+     */
+    private ConflictRoute conflictRoute(TableDataDiff table, RowDiff row,
+                                        List<ConflictDecision> decisions) {
+        List<UniqueKeyConflict> conflicts = table.getConflicts();
+        if (conflicts == null || conflicts.isEmpty() || decisions.isEmpty()) {
+            return null;
+        }
+        Map<String, String> values = row.getOldRow();
+        if (values == null || values.isEmpty()) {
+            return null;
+        }
+        Map<String, List<ConflictDecision>> byTableIndex = new LinkedHashMap<>();
+        for (ConflictDecision decision : decisions) {
+            if (decision == null || decision.getTable() == null || decision.getIndexName() == null) {
+                continue;
+            }
+            String key = decision.getTable().toLowerCase(Locale.ROOT) + "|"
+                    + decision.getIndexName().toLowerCase(Locale.ROOT);
+            byTableIndex.computeIfAbsent(key, ignored -> new ArrayList<>()).add(decision);
+        }
+        for (UniqueKeyConflict conflict : conflicts) {
+            if (conflict == null || conflict.getColumns() == null || conflict.getColumns().isEmpty()) {
+                continue;
+            }
+            String display = displayKey(values, conflict.getColumns());
+            List<ConflictDecision> candidates = byTableIndex.get(
+                    table.key().toLowerCase(Locale.ROOT) + "|" + conflict.getIndexName().toLowerCase(Locale.ROOT));
+            ConflictDecision exact = null;
+            ConflictDecision batch = null;
+            if (candidates != null) {
+                for (ConflictDecision candidate : candidates) {
+                    if (ConflictDecision.KEY_ANY.equals(candidate.getKeyValue())) {
+                        batch = candidate;
+                    } else if (display.equals(candidate.getKeyValue())) {
+                        exact = candidate;
+                    }
+                }
+            }
+            if (exact != null) {
+                return new ConflictRoute(conflict, exact);
+            }
+            if (batch != null) {
+                return new ConflictRoute(conflict, batch);
+            }
+            // 没有裁决时：只有检测到的冲突键值才跳过，其余行按普通 INSERT 生成
+            if (conflict.getKeys() != null && conflict.getKeys().contains(display)) {
+                return new ConflictRoute(conflict, null);
+            }
+        }
+        return null;
+    }
+
+    private List<SqlStatement> conflictStatements(DbType dialect, TableDataDiff table, RowDiff row,
+                                                  ConflictRoute route, List<String> warnings) {
+        ConflictDecision decision = route.decision();
+        if (ConflictDecision.MODE_UPDATE_BY_UK.equals(decision.getMode())) {
+            SqlStatement statement = updateByUniqueKeyStatement(dialect, table, row, route.conflict(), warnings);
+            return statement == null ? List.of() : List.of(statement);
+        }
+        if (ConflictDecision.MODE_REMAP_PK.equals(decision.getMode())) {
+            return remapPrimaryKeyStatements(dialect, table, row, route.conflict(), warnings);
+        }
+        warnings.add("表 " + table.displayName() + " 行 " + row.keyDisplay()
+                + " 的裁决模式 " + decision.getMode() + " 不受支持，已跳过");
+        return List.of();
+    }
+
+    /** 按唯一索引把「本该插入」的行改成 UPDATE 目标库已有行（保留目标库主键）。 */
+    private SqlStatement updateByUniqueKeyStatement(DbType dialect, TableDataDiff table, RowDiff row,
+                                                    UniqueKeyConflict conflict, List<String> warnings) {
+        Map<String, String> values = row.getOldRow();
+        if (values == null || values.isEmpty()) {
+            return null;
+        }
+        List<String> keyColumns = table.getKeyColumns() == null ? List.of() : table.getKeyColumns();
+        List<String> sets = new ArrayList<>();
+        for (Map.Entry<String, String> entry : values.entrySet()) {
+            String column = entry.getKey();
+            if (containsIgnoreCase(keyColumns, column) || containsIgnoreCase(conflict.getColumns(), column)) {
+                continue;
+            }
+            String literal;
+            try {
+                literal = SqlValueRenderer.render(dialect, entry.getValue());
+            } catch (RuntimeException ex) {
+                warnings.add("表 " + table.displayName() + " 行 " + row.keyDisplay() + " 的列 " + column
+                        + " 无法安全转义，已跳过该行：" + ex.getMessage());
+                return null;
+            }
+            sets.add(DbDialect.quote(dialect, column) + " = " + literal);
+        }
+        if (sets.isEmpty()) {
+            warnings.add("表 " + table.displayName() + " 行 " + row.keyDisplay()
+                    + " 除主键/唯一键外没有可更新列，唯一键裁决跳过该行");
+            return null;
+        }
+        String where = uniqueKeyWhere(dialect, conflict.getColumns(), values, table, row, warnings);
+        if (where == null) {
+            return null;
+        }
+        String sql = "UPDATE " + DbDialect.qualify(dialect, table.getSchema(), table.getName())
+                + " SET " + String.join(", ", sets) + " WHERE " + where;
+        return SqlStatement.builder()
+                .schema(table.getSchema())
+                .table(table.getName())
+                .kind(SqlStatement.Kind.UPDATE)
+                .risk(SqlStatement.Risk.MEDIUM)
+                .description("唯一键裁决 · 按唯一索引更新已有行：" + displayKey(values, conflict.getColumns()))
+                .sql(sql)
+                .enabled(true)
+                .build();
+    }
+
+    /**
+     * REMAP_PK：先按唯一索引删除目标库旧行，再用基准库主键插入（SQL Server 需要 IDENTITY_INSERT）。
+     * 目标表若没有子表外键才允许该模式（裁决服务已校验），脚本保持同样顺序执行。
+     */
+    private List<SqlStatement> remapPrimaryKeyStatements(DbType dialect, TableDataDiff table, RowDiff row,
+                                                         UniqueKeyConflict conflict, List<String> warnings) {
+        if (dialect != DbType.SQLSERVER) {
+            warnings.add("表 " + table.displayName() + " 行 " + row.keyDisplay()
+                    + " 的主键重映射目前仅支持 SQL Server，已跳过");
+            return List.of();
+        }
+        Map<String, String> values = row.getOldRow();
+        if (values == null || values.isEmpty()) {
+            return List.of();
+        }
+        String where = uniqueKeyWhere(dialect, conflict.getColumns(), values, table, row, warnings);
+        if (where == null) {
+            return List.of();
+        }
+        String qualified = DbDialect.qualify(dialect, table.getSchema(), table.getName());
+        List<SqlStatement> result = new ArrayList<>();
+        result.add(SqlStatement.builder()
+                .schema(table.getSchema())
+                .table(table.getName())
+                .kind(SqlStatement.Kind.DELETE)
+                .risk(SqlStatement.Risk.HIGH)
+                .description("唯一键裁决 · 主键重映射：删除目标库冲突旧行：" + displayKey(values, conflict.getColumns()))
+                .sql("DELETE FROM " + qualified + " WHERE " + where)
+                .enabled(true)
+                .build());
+        result.add(SqlStatement.builder()
+                .schema(table.getSchema())
+                .table(table.getName())
+                .kind(SqlStatement.Kind.OTHER)
+                .risk(SqlStatement.Risk.MEDIUM)
+                .description("唯一键裁决 · 允许显式插入 IDENTITY 主键")
+                .sql("SET IDENTITY_INSERT " + qualified + " ON")
+                .enabled(true)
+                .build());
+        SqlStatement insert = insertStatement(dialect, table, row, warnings);
+        if (insert != null) {
+            insert.setDescription("唯一键裁决 · 主键重映射：按基准库主键插入：" + row.keyDisplay());
+            result.add(insert);
+        }
+        result.add(SqlStatement.builder()
+                .schema(table.getSchema())
+                .table(table.getName())
+                .kind(SqlStatement.Kind.OTHER)
+                .risk(SqlStatement.Risk.LOW)
+                .description("唯一键裁决 · 恢复 IDENTITY 插入开关")
+                .sql("SET IDENTITY_INSERT " + qualified + " OFF")
+                .enabled(true)
+                .build());
+        return result;
+    }
+
+    private String uniqueKeyWhere(DbType dialect, List<String> columns, Map<String, String> values,
+                                  TableDataDiff table, RowDiff row, List<String> warnings) {
+        List<String> conditions = new ArrayList<>();
+        for (String column : columns) {
+            String value = valueOf(values, column);
+            try {
+                conditions.add(DbDialect.quote(dialect, column) + " = "
+                        + (value == null ? "NULL" : SqlValueRenderer.render(dialect, value)));
+            } catch (RuntimeException ex) {
+                warnings.add("表 " + table.displayName() + " 行 " + row.keyDisplay() + " 的唯一键列 " + column
+                        + " 无法安全转义，已跳过该行：" + ex.getMessage());
+                return null;
+            }
+        }
+        return String.join(" AND ", conditions);
+    }
+
+    private static String displayKey(Map<String, String> values, List<String> columns) {
+        List<String> parts = new ArrayList<>();
+        for (String column : columns) {
+            String value = valueOf(values, column);
+            parts.add(value == null ? "" : value);
+        }
+        return String.join(" | ", parts);
+    }
+
+    private static boolean containsIgnoreCase(List<String> values, String target) {
+        if (values == null || target == null) {
+            return false;
+        }
+        for (String value : values) {
+            if (value != null && value.equalsIgnoreCase(target)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private SqlStatement updateStatement(DbType dialect, TableDataDiff table, RowDiff row, List<String> warnings) {

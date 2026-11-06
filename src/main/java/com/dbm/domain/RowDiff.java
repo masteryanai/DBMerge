@@ -33,6 +33,7 @@ public class RowDiff {
     @Builder.Default
     private Map<String, String> newRow = new LinkedHashMap<>();
     /** True when this row should be included in generated scripts. */
+    @Builder.Default
     private boolean selected = true;
 
     public String keyDisplay() {
@@ -50,3 +51,4 @@ public class RowDiff {
         return b.toString();
     }
 }
+

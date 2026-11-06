@@ -484,31 +484,12 @@ public class MergeGuideService {
         boolean execute = bool(body, "execute", false);
         DataSelection selection = dataSelection(body);
         if (execute) {
+            // 已裁决的唯一键冲突允许继续，未裁决的冲突在这里阻断（脚本生成阶段允许先生成，再看 warning）。
             requireConflictsDecided(guide);
         }
 
-        // 执行前的服务端兜底：浏览器已做过预检并让用户确认，但直接调用 API 时也要挡住。
-        if (execute && selection.isIncludeInserts() && !bool(body, "ignoreUniqueConflicts", false)) {
-            UniqueKeyPrecheckService.Report pre = precheckService.precheck(target, diff, selection);
-            if (!pre.conflicts().isEmpty()) {
-                StringBuilder msg = new StringBuilder("检测到唯一键冲突，已阻止执行：");
-                int shown = 0;
-                for (UniqueKeyPrecheckService.Conflict c : pre.conflicts()) {
-                    if (shown++ >= 3) {
-                        msg.append("；…");
-                        break;
-                    }
-                    msg.append("；").append(c.table()).append(" / ").append(c.indexName())
-                            .append(" 约 ").append(c.conflictRows()).append(" 行")
-                            .append(c.sampleKey() == null ? "" : "（样例 " + c.sampleKey() + "）");
-                }
-                msg.append("。请排除这些表，或在界面上确认后以 ignoreUniqueConflicts=true 继续。");
-                throw new IllegalArgumentException(msg.toString());
-            }
-        }
-
         SqlScript script = dataScripts.buildScript(diff, selection, target.getDbType(),
-                target.getDatabase(), baseline.getDatabase());
+                target.getDatabase(), baseline.getDatabase(), guide.getConflictDecisions());
         String text = script.renderScript();
         guides.writeScript(guide.getId(), DATA_SCRIPT, text);
 
