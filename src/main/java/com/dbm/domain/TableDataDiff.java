@@ -67,6 +67,17 @@ public class TableDataDiff {
      */
     private boolean timestampOnly;
 
+    /**
+     * 唯一键冲突：判为「待插入」的行里，唯一键值在目标库已存在的行数（v1 只覆盖插入行）。
+     */
+    private long conflictRows;
+
+    /**
+     * 每个唯一索引一组冲突聚合，没有冲突时为空列表。
+     */
+    @Builder.Default
+    private List<UniqueKeyConflict> conflicts = new ArrayList<>();
+
     public String key() {
         return schema + "." + name;
     }

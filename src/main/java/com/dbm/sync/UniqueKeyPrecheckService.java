@@ -45,7 +45,7 @@ import lombok.extern.slf4j.Slf4j;
 public class UniqueKeyPrecheckService {
 
     /** 最多检查多少张表，避免大库预检过慢。 */
-    private static final int MAX_TABLES = 40;
+    private static final int MAX_TABLES = 120;
     /** 单张表最多读取多少目标行构建唯一键集合。 */
     private static final int MAX_TARGET_ROWS = 200_000;
     /** 单张表最多扫描多少行待插入数据。 */
@@ -123,7 +123,7 @@ public class UniqueKeyPrecheckService {
         List<Conflict> conflicts = new ArrayList<>();
         boolean truncated = !skipped.isEmpty();
         int checked = 0;
-        long deadline = System.currentTimeMillis() + Math.max(8_000L, limited.size() * TABLE_BUDGET_MS);
+        long deadline = System.currentTimeMillis() + Math.min(120_000L, Math.max(8_000L, limited.size() * TABLE_BUDGET_MS));
 
         try (Connection connection = connectionFactory.openReadOnly(target)) {
             DatabaseMetaData meta = connection.getMetaData();

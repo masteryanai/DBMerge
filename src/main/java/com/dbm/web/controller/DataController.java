@@ -41,6 +41,7 @@ import com.dbm.service.ScriptLibrary;
 import com.dbm.store.DataDiffRepository;
 import com.dbm.store.ProfileRepository;
 import com.dbm.sync.DataSyncService;
+import com.dbm.sync.UniqueKeyConflictDetectionService;
 import com.dbm.sync.UniqueKeyPrecheckResponse;
 import com.dbm.sync.UniqueKeyPrecheckService;
 
@@ -65,6 +66,7 @@ public class DataController {
     private final DataScriptService scriptService;
     private final DataSyncService syncService;
     private final UniqueKeyPrecheckService precheckService;
+    private final UniqueKeyConflictDetectionService conflictDetectionService;
     private final DataDiffRepository diffRepository;
     private final DatabaseGuard guard;
     private final ConfirmationTokenService tokens;
@@ -79,6 +81,7 @@ public class DataController {
                           DataScriptService scriptService,
                           DataSyncService syncService,
                           UniqueKeyPrecheckService precheckService,
+                          UniqueKeyConflictDetectionService conflictDetectionService,
                           DataDiffRepository diffRepository,
                           DatabaseGuard guard,
                           ConfirmationTokenService tokens,
@@ -92,6 +95,7 @@ public class DataController {
         this.scriptService = scriptService;
         this.syncService = syncService;
         this.precheckService = precheckService;
+        this.conflictDetectionService = conflictDetectionService;
         this.diffRepository = diffRepository;
         this.guard = guard;
         this.tokens = tokens;
@@ -215,6 +219,7 @@ public class DataController {
                 }
             }
             diffRepository.save(diff);
+            detectConflictsQuietly(newProfile, diff);
             ctx.attribute("tablesCompared", diff.getTablesCompared());
             ctx.attribute("tablesWithDiff", diff.getTablesWithDiff());
             ctx.attribute("totalInserted", diff.getTotalInserted());
@@ -327,6 +332,20 @@ public class DataController {
             return 0;
         }
         return diff.getTables().stream().filter(TableDataDiff::isIgnored).count();
+    }
+
+    private static long countConflictTables(DataDiff diff) {
+        if (diff == null || diff.getTables() == null) {
+            return 0;
+        }
+        return diff.getTables().stream().filter(t -> t.getConflictRows() > 0).count();
+    }
+
+    private static long totalConflictRows(DataDiff diff) {
+        if (diff == null || diff.getTables() == null) {
+            return 0;
+        }
+        return diff.getTables().stream().mapToLong(TableDataDiff::getConflictRows).sum();
     }
 
     /** 分页读取某张表某一类差异的明细行。 */
@@ -591,6 +610,81 @@ public class DataController {
         return result;
     }
 
+    // ------------------------------------------------- 唯一键冲突检测（issue #7）
+
+    /** 手动重跑唯一键冲突检测（比对完成后会自动跑一次；这里供操作人员重检测）。 */
+    @PostMapping("/api/data/diff/{id}/detect-conflicts")
+    @ResponseBody
+    public Map<String, Object> detectConflicts(@PathVariable String id) {
+        DataDiff diff = diffRepository.findRequired(id);
+        if (diff.getNewProfileId() == null || diff.getNewProfileId().isBlank()) {
+            throw new IllegalArgumentException("该比对结果没有目标库信息，无法检测唯一键冲突。");
+        }
+        Profile target = profiles.findRequired(diff.getNewProfileId());
+        UniqueKeyConflictDetectionService.Result result = conflictDetectionService.detect(target, diff);
+        replaceConflictWarning(diff, result);
+        diffRepository.save(diff);
+        audit.info("DATA_CONFLICT_DETECT", diff.getId(), describeConflicts(result));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("ok", true);
+        body.put("candidateTables", result.candidateTables());
+        body.put("checkedTables", result.checkedTables());
+        body.put("conflictTables", result.tablesWithConflicts());
+        body.put("conflictRows", result.conflictRows());
+        body.put("skippedTables", result.skippedTables());
+        body.put("truncated", result.truncated());
+        body.put("warnings", diff.getWarnings());
+        return body;
+    }
+
+    /** 比对完成后自动检测；检测失败只写 warning，不影响比对结果可用性。 */
+    private void detectConflictsQuietly(Profile target, DataDiff diff) {
+        try {
+            UniqueKeyConflictDetectionService.Result result = conflictDetectionService.detect(target, diff);
+            replaceConflictWarning(diff, result);
+            diffRepository.save(diff);
+        } catch (RuntimeException ex) {
+            log.warn("数据比对后唯一键冲突检测失败：{}", ex.toString());
+            replaceConflictWarning(diff, null, "唯一键冲突检测未完成：" + ex.getMessage());
+            diffRepository.save(diff);
+        }
+    }
+
+    private static void replaceConflictWarning(DataDiff diff,
+                                               UniqueKeyConflictDetectionService.Result result) {
+        replaceConflictWarning(diff, result, null);
+    }
+
+    private static void replaceConflictWarning(DataDiff diff,
+                                               UniqueKeyConflictDetectionService.Result result,
+                                               String override) {
+        if (diff.getWarnings() == null) {
+            diff.setWarnings(new ArrayList<>());
+        }
+        diff.getWarnings().removeIf(w -> w != null && w.startsWith("唯一键冲突检测："));
+        if (override != null) {
+            diff.getWarnings().add(override);
+            return;
+        }
+        if (result != null && (result.tablesWithConflicts() > 0 || !result.skippedTables().isEmpty())) {
+            diff.getWarnings().add(describeConflicts(result));
+        }
+    }
+
+    static String describeConflicts(UniqueKeyConflictDetectionService.Result result) {
+        StringBuilder sb = new StringBuilder("唯一键冲突检测：候选 ")
+                .append(result.candidateTables()).append(" 张，检出 ")
+                .append(result.tablesWithConflicts()).append(" 张表 / ")
+                .append(result.conflictRows()).append(" 行待插入冲突");
+        if (result.truncated()) {
+            sb.append("（部分表超时或读取失败）");
+        }
+        if (!result.skippedTables().isEmpty()) {
+            sb.append("；跳过：").append(String.join("、", result.skippedTables()));
+        }
+        return sb.toString();
+    }
+
     // ---------------------------------------------------------------- 辅助
 
     static Map<String, Object> brief(DataDiff diff) {
@@ -610,6 +704,8 @@ public class DataController {
         result.put("hasChanges", diff.hasChanges());
         result.put("ignoredTables", countIgnored(diff));
         result.put("timestampOnlyTables", countTimestampOnly(diff));
+        result.put("conflictTables", countConflictTables(diff));
+        result.put("conflictRows", totalConflictRows(diff));
         result.put("warnings", diff.getWarnings());
         result.put("storageDir", diff.getStorageDir());
         return result;
@@ -637,6 +733,8 @@ public class DataController {
         result.put("ignored", table.isIgnored());
         result.put("timestampOnly", table.isTimestampOnly());
         result.put("updatedColumns", table.getUpdatedColumns());
+        result.put("conflictRows", table.getConflictRows());
+        result.put("conflicts", table.getConflicts() == null ? List.of() : table.getConflicts());
         return result;
     }
 
