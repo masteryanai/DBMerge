@@ -353,7 +353,8 @@ public class DataScriptServiceImpl implements DataScriptService {
                     + " 除主键/唯一键外没有可更新列，唯一键裁决跳过该行");
             return null;
         }
-        String where = uniqueKeyWhere(dialect, conflict.getColumns(), values, table, row, warnings);
+        String where = uniqueKeyWhere(dialect, conflict.getColumns(), values, table, row, warnings,
+                conflict.getFilter());
         if (where == null) {
             return null;
         }
@@ -385,7 +386,8 @@ public class DataScriptServiceImpl implements DataScriptService {
         if (values == null || values.isEmpty()) {
             return List.of();
         }
-        String where = uniqueKeyWhere(dialect, conflict.getColumns(), values, table, row, warnings);
+        String where = uniqueKeyWhere(dialect, conflict.getColumns(), values, table, row, warnings,
+                conflict.getFilter());
         if (where == null) {
             return List.of();
         }
@@ -427,7 +429,7 @@ public class DataScriptServiceImpl implements DataScriptService {
     }
 
     private String uniqueKeyWhere(DbType dialect, List<String> columns, Map<String, String> values,
-                                  TableDataDiff table, RowDiff row, List<String> warnings) {
+                                  TableDataDiff table, RowDiff row, List<String> warnings, String filter) {
         List<String> conditions = new ArrayList<>();
         for (String column : columns) {
             String value = valueOf(values, column);
@@ -440,7 +442,11 @@ public class DataScriptServiceImpl implements DataScriptService {
                 return null;
             }
         }
-        return String.join(" AND ", conditions);
+        String where = String.join(" AND ", conditions);
+        if (filter == null || filter.isBlank()) {
+            return where;
+        }
+        return where + " AND " + filter.trim();
     }
 
     private static String displayKey(Map<String, String> values, List<String> columns) {

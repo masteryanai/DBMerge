@@ -41,8 +41,13 @@ class DataScriptServiceImplConflictTest {
     }
 
     private static TableDataDiff table() {
+        return table(null);
+    }
+
+    private static TableDataDiff table(String uniqueFilter) {
         UniqueKeyConflict conflict = UniqueKeyConflict.builder()
                 .indexName("UX_NAME")
+                .filter(uniqueFilter)
                 .columns(List.of("NAME"))
                 .conflictRows(1)
                 .sampleKey("A")
@@ -121,6 +126,17 @@ class DataScriptServiceImplConflictTest {
 
         assertThat(script.getStatements()).isEmpty();
         assertThat(script.getWarnings()).anyMatch(w -> w.contains("尚未裁决"));
+    }
+
+    @Test
+    void filteredUniqueIndexAddsFilterPredicate() {
+        SqlScript script = service.buildScript(diff(table("([PARENT] IS NULL)")), insertsOnly(), DbType.SQLSERVER,
+                "TARGET", "BASELINE",
+                List.of(decision(ConflictDecision.MODE_UPDATE_BY_UK, ConflictDecision.KEY_ANY)));
+
+        assertThat(script.getStatements()).hasSize(1);
+        assertThat(script.getStatements().get(0).getSql())
+                .contains("WHERE [NAME] = 'A' AND ([PARENT] IS NULL)");
     }
 
     @Test

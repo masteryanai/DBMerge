@@ -496,7 +496,8 @@ public class MergeGuideService {
         long affected = 0;
         if (execute) {
             try {
-                affected = dataSync.apply(target, diff, selection, ProgressSink.NOOP);
+                affected = dataSync.apply(target, diff, selection,
+                        guide.getConflictDecisions(), ProgressSink.NOOP);
             } catch (Exception e) {
                 guide.getWarnings().add("数据合并执行失败：" + e.getMessage());
                 guide.getTimeline().add("数据合并执行失败：" + TS.format(Instant.now()));

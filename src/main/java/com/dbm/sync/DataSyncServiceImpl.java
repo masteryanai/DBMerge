@@ -4,12 +4,14 @@ import com.dbm.config.DbMergeProperties;
 import com.dbm.ddl.DataSelection;
 import com.dbm.diff.DataRowStore;
 import com.dbm.domain.ColumnValueChange;
+import com.dbm.domain.ConflictDecision;
 import com.dbm.domain.DataDiff;
 import com.dbm.domain.DbType;
 import com.dbm.domain.Profile;
 import com.dbm.domain.RowChangeType;
 import com.dbm.domain.RowDiff;
 import com.dbm.domain.TableDataDiff;
+import com.dbm.domain.UniqueKeyConflict;
 import com.dbm.jdbc.ConnectionFactory;
 import com.dbm.jdbc.DbDialect;
 import com.dbm.jdbc.JdbcUtil;
@@ -69,6 +71,13 @@ public class DataSyncServiceImpl implements DataSyncService {
 
     @Override
     public long apply(Profile target, DataDiff diff, DataSelection selection, ProgressSink sink) throws Exception {
+        return apply(target, diff, selection, List.of(), sink);
+    }
+
+    @Override
+    public long apply(Profile target, DataDiff diff, DataSelection selection,
+                      List<ConflictDecision> conflictDecisions, ProgressSink sink) throws Exception {
+        List<ConflictDecision> decisions = conflictDecisions == null ? List.of() : conflictDecisions;
         if (target == null) {
             throw new IllegalArgumentException("目标数据库连接不能为空");
         }
@@ -132,7 +141,7 @@ public class DataSyncServiceImpl implements DataSyncService {
                             + " / 删除 " + table.getDeleted() + "）");
                     long tableApplied;
                     try {
-                        tableApplied = applyTable(connection, store, diff, table, effective, dbType, progress);
+                        tableApplied = applyTable(connection, store, diff, table, effective, decisions, dbType, progress);
                         if (!singleTransaction) {
                             connection.commit();
                             committed = true;
@@ -375,7 +384,8 @@ public class DataSyncServiceImpl implements DataSyncService {
     // ---------------------------------------------------------------- 单表同步
 
     private long applyTable(Connection connection, DataRowStore store, DataDiff diff, TableDataDiff table,
-                            DataSelection selection, DbType dbType, ProgressSink progress) throws SQLException {
+                            DataSelection selection, List<ConflictDecision> decisions,
+                            DbType dbType, ProgressSink progress) throws SQLException {
         long applied = 0;
         int tableLimit = selection.getMaxRowsPerTable();
         Map<String, PreparedStatement> statements = new LinkedHashMap<>();
@@ -383,7 +393,7 @@ public class DataSyncServiceImpl implements DataSyncService {
             // INSERT：新库缺失的行，写回旧库期望值
             if (selection.isIncludeInserts() && table.getInserted() != 0) {
                 applied += syncInserts(connection, store, diff, table, dbType, tableLimit, applied,
-                        statements, progress);
+                        statements, decisions, progress);
             }
             // UPDATE：用旧库期望值覆盖新库现值
             if (selection.isIncludeUpdates() && table.getUpdated() != 0) {
@@ -413,7 +423,8 @@ public class DataSyncServiceImpl implements DataSyncService {
 
     private long syncInserts(Connection connection, DataRowStore store, DataDiff diff, TableDataDiff table,
                              DbType dbType, int tableLimit, long alreadyApplied,
-                             Map<String, PreparedStatement> cache, ProgressSink progress) throws SQLException {
+                             Map<String, PreparedStatement> cache, List<ConflictDecision> decisions,
+                             ProgressSink progress) throws SQLException {
         long applied = 0;
         List<String> identityColumns = identityColumns(connection, dbType, table);
         boolean identityInsert = dbType == DbType.SQLSERVER && !identityColumns.isEmpty();
@@ -442,6 +453,27 @@ public class DataSyncServiceImpl implements DataSyncService {
                     if (values == null || values.isEmpty()) {
                         progress.log("表 " + table.displayName() + " 的插入行缺少行值，已跳过：" + row.keyDisplay());
                         continue;
+                    }
+                    ConflictRoute route = conflictRoute(table, values, decisions);
+                    if (route != null) {
+                        // 先把已积累的批量插入落库，保证裁决行与普通行的执行顺序可预期
+                        for (PreparedStatement pendingStatement : cache.values()) {
+                            SyncSupport.flush(pendingStatement);
+                        }
+                        pending = 0;
+                        if (route.decision() == null) {
+                            throw new IllegalStateException("表 " + table.displayName() + " 存在唯一键冲突行（键 "
+                                    + displayKey(values, route.conflict().getColumns())
+                                    + "）尚未裁决，请先在「冲突裁决」里处理后再执行数据合并");
+                        }
+                        if (ConflictDecision.MODE_UPDATE_BY_UK.equalsIgnoreCase(route.decision().getMode())) {
+                            applied += executeUpdateByUniqueKey(connection, dbType, table, values, route.conflict());
+                            continue;
+                        }
+                        if (ConflictDecision.MODE_REMAP_PK.equalsIgnoreCase(route.decision().getMode())) {
+                            executeDeleteByUniqueKey(connection, dbType, table, values, route.conflict());
+                            // 继续走普通 INSERT：保留基准库（期望状态）的主键
+                        }
                     }
                     String columns = String.join(",", values.keySet());
                     PreparedStatement statement = cache.computeIfAbsent("I|" + columns, key -> {
@@ -718,6 +750,155 @@ public class DataSyncServiceImpl implements DataSyncService {
         return null;
     }
 
+    // ------------------------------------------------------------ 唯一键冲突裁决
+
+    private record ConflictRoute(UniqueKeyConflict conflict, ConflictDecision decision) {
+    }
+
+    private ConflictRoute conflictRoute(TableDataDiff table, Map<String, String> values,
+                                        List<ConflictDecision> decisions) {
+        List<UniqueKeyConflict> conflicts = table.getConflicts();
+        if (conflicts == null || conflicts.isEmpty()) {
+            return null;
+        }
+        for (UniqueKeyConflict conflict : conflicts) {
+            String display = displayKey(values, conflict.getColumns());
+            if (display == null) {
+                continue;
+            }
+            boolean matched = conflict.getSampleKey() != null && conflict.getSampleKey().equalsIgnoreCase(display);
+            if (!matched && conflict.getKeys() != null) {
+                for (String key : conflict.getKeys()) {
+                    if (key != null && key.equalsIgnoreCase(display)) {
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if (!matched) {
+                continue;
+            }
+            ConflictDecision exact = null;
+            ConflictDecision batch = null;
+            for (ConflictDecision decision : decisions) {
+                if (decision == null || !same(decision.getTable(), table.key())
+                        || !same(decision.getIndexName(), conflict.getIndexName())) {
+                    continue;
+                }
+                if (ConflictDecision.KEY_ANY.equals(decision.getKeyValue())) {
+                    batch = decision;
+                } else if (same(decision.getKeyValue(), display)) {
+                    exact = decision;
+                }
+            }
+            return new ConflictRoute(conflict, exact != null ? exact : batch);
+        }
+        return null;
+    }
+
+    private long executeUpdateByUniqueKey(Connection connection, DbType dbType, TableDataDiff table,
+                                          Map<String, String> values, UniqueKeyConflict conflict) throws SQLException {
+        Set<String> keyColumns = lowerSet(table.getKeyColumns());
+        Set<String> uniqueColumns = lowerSet(conflict.getColumns());
+        List<String> setColumns = new ArrayList<>();
+        for (String column : values.keySet()) {
+            String lower = column == null ? "" : column.toLowerCase(Locale.ROOT);
+            if (keyColumns.contains(lower) || uniqueColumns.contains(lower)) {
+                continue;
+            }
+            setColumns.add(column);
+        }
+        if (setColumns.isEmpty()) {
+            return 0;
+        }
+        String qualified = DbDialect.qualify(dbType, table.getSchema(), table.getName());
+        StringBuilder sql = new StringBuilder("UPDATE ").append(qualified).append(" SET ");
+        for (int i = 0; i < setColumns.size(); i++) {
+            if (i > 0) {
+                sql.append(", ");
+            }
+            sql.append(DbDialect.quote(dbType, setColumns.get(i))).append(" = ?");
+        }
+        sql.append(" WHERE ");
+        appendUniqueKeyWhere(dbType, sql, conflict.getColumns(), conflict.getFilter());
+        try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+            int index = 1;
+            for (String column : setColumns) {
+                SyncSupport.bind(statement, index++, lookup(values, column));
+            }
+            for (String column : conflict.getColumns()) {
+                SyncSupport.bind(statement, index++, lookup(values, column));
+            }
+            int updated = statement.executeUpdate();
+            if (updated == 0) {
+                throw new IllegalStateException("唯一键裁决按唯一键更新未命中任何行（键 "
+                        + displayKey(values, conflict.getColumns()) + "）");
+            }
+            return updated;
+        }
+    }
+
+    private void executeDeleteByUniqueKey(Connection connection, DbType dbType, TableDataDiff table,
+                                          Map<String, String> values, UniqueKeyConflict conflict) throws SQLException {
+        String qualified = DbDialect.qualify(dbType, table.getSchema(), table.getName());
+        StringBuilder sql = new StringBuilder("DELETE FROM ").append(qualified).append(" WHERE ");
+        appendUniqueKeyWhere(dbType, sql, conflict.getColumns(), conflict.getFilter());
+        try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+            int index = 1;
+            for (String column : conflict.getColumns()) {
+                SyncSupport.bind(statement, index++, lookup(values, column));
+            }
+            int deleted = statement.executeUpdate();
+            if (deleted == 0) {
+                throw new IllegalStateException("唯一键裁决主键重映射时未找到目标旧行（键 "
+                        + displayKey(values, conflict.getColumns()) + "）");
+            }
+        }
+    }
+
+    private static void appendUniqueKeyWhere(DbType dbType, StringBuilder sql, List<String> columns,
+                                             String filter) {
+        for (int i = 0; i < columns.size(); i++) {
+            if (i > 0) {
+                sql.append(" AND ");
+            }
+            sql.append(DbDialect.quote(dbType, columns.get(i))).append(" = ?");
+        }
+        if (filter != null && !filter.isBlank()) {
+            sql.append(" AND ").append(filter.trim());
+        }
+    }
+
+    private static String displayKey(Map<String, String> values, List<String> columns) {
+        if (columns == null || columns.isEmpty()) {
+            return null;
+        }
+        StringBuilder text = new StringBuilder();
+        for (String column : columns) {
+            if (text.length() > 0) {
+                text.append(" | ");
+            }
+            String value = lookup(values, column);
+            text.append(value == null ? "" : value);
+        }
+        return text.toString();
+    }
+
+    private static Set<String> lowerSet(List<String> values) {
+        Set<String> result = new HashSet<>();
+        if (values != null) {
+            for (String value : values) {
+                if (value != null) {
+                    result.add(value.toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+        return result;
+    }
+
+    private static boolean same(String left, String right) {
+        return left == null ? right == null : left.equalsIgnoreCase(right);
+    }
     private static long flushAll(Map<String, PreparedStatement> cache, long applied) throws SQLException {
         for (PreparedStatement statement : cache.values()) {
             SyncSupport.flush(statement);

@@ -190,6 +190,19 @@ dist\
 
 偏好会在首屏加载前由内联脚本应用到 `<html>`（避免闪白/闪中文），刷新与重开浏览器后仍保留；已打开的标签页通过 postMessage 即时同步，无需刷新。数据值（连接名、库名、表名、行内容）不做翻译，保持原样。
 
+### 5.2 唯一键冲突检测与裁决
+
+数据比对以**主键**为身份。若一张表还有独立的唯一索引（业务编码、编码+区域等），待插入行可能出现「主键是新的、唯一键却与目标库已有行相同」的情况——直接 INSERT 会撞唯一约束，而按主键比对无法提前发现。
+
+- **自动检测**：每次数据比对保存后，工具对「有待插入行且未忽略、目标库存在唯一索引」的表做只读检测，把结果写入该次比对结果（表级：冲突行数；索引级：冲突行数、样例键值、全部冲突键值，单索引最多保留 1000 个键）。也可在页面手动重检测：`POST /api/data/diff/{id}/detect-conflicts`。
+- **筛选唯一索引**：SQL Server 的 filtered unique index（如 `WHERE [FUNCTION_GROUP] IS NULL`）会带上 `filter_definition`，检测与脚本/执行都会追加同样的过滤谓词，避免把不同子集的行误判为冲突。
+- **人工裁决**（合并引导 →「唯一键冲突裁决」）：
+  - `按唯一键更新（UPDATE_BY_UK）`：保留目标库已有行及其主键，用基准行中「非主键、非唯一键」的列去 UPDATE 该行；本次比对里的这条 INSERT 被消费，不再插入。
+  - `主键重映射（REMAP_PK）`：DELETE 目标库按唯一键命中的旧行，再 `SET IDENTITY_INSERT ON` 插入基准行（含基准主键），最后 `OFF`；仅对没有子表外键引用的表开放。
+  - 支持整组批量裁决与单键逐行裁决；裁决按「表 + 索引 + 键值」持久化在合并引导里，重新比对后自动套用。
+- **执行一致性**：未裁决的冲突会阻止「执行合并」；已裁决的改写同时用于**导出 SQL 脚本**与**界面执行**（两条路径生成同一语义的语句），因此脚本交 DBA 执行和在副本上执行结果一致。
+- **已知边界**：v1 只检测/裁决待插入行；纯键映射表（除主键/唯一键外没有其他列）的「按唯一键更新」没有可更新列，会被记为 warning 并保持目标行不变（等效于消费掉这条 INSERT）；检测最多覆盖 120 张候选表、单表有超时保护，超出会提示「仅覆盖部分表」。
+
 ---
 
 ## 6. 配置项
@@ -394,6 +407,16 @@ data/
 - 英文覆盖：11 个页面（`/ /schema /data /guide /copy /merge /connections /jobs /audit /help /cleanup`）在 English 下扫描正文中文残留 **0**（`document.title` 均已本地化，如 `Dashboard · DBMerge`），中文模式下无英文残留；i18n 引擎自检 1051 条字典、fake-DOM 101/101 PASS、1553 行表格切换 6ms/3ms。
 - 自绘图标：109 个 16px symbol + 121 条 data-URI mask 映射，Chrome 实测 121 个图标全部可见；仓库在用图标 101/125 走自绘、其余 24 个回退 Bootstrap Icons。
 
+### 10.6 唯一键冲突检测与裁决 E2E（2026-11-06，issue #7–#11）
+
+- 数据比对 `ddcb00156ee0364724`（基准 `scc_2` → 待升级库 `scc_merge_test`，1168 表 / 2,422,149 插入）自动检测 + 手动重检测结果一致：**3 张表 / 322 行**（`MFC_COR_CONNECTION_LU_TYPE` 236、`MFC_COR_CONNECTION_ONLY_DEST` 51、`MFC_COR_LOC_FUNCTION_GROUP` 35），检查 37/37 张候选表，单次约 5 秒。
+- 筛选唯一索引：`IDX_U_MFC_COR_LOC_FUNCTION_GROUP_LOCATION_FUNCTION_GROUP` 的 `filter_definition=([FUNCTION_GROUP] IS NOT NULL)` 被正确纳入，检测行数由误报 357 → 322，脚本 WHERE 形如 `... AND [FUNCTION_GROUP] = 'INFO_TU' AND ([FUNCTION_GROUP] IS NOT NULL)`。
+- 裁决：LU_TYPE / ONLY_DEST 整组 `UPDATE_BY_UK`，LOC_FG 整组 `REMAP_PK`；未裁决时 `POST /api/guide/{id}/data` 返回 400 并列出未裁决组，裁决后放行。
+- 执行（副本 `scc_merge_test`，含冲突表外键父闭包共 21 张表）：`statements=534 affected=468 elapsed≈1.1s`，无唯一键/外键错误；行数 `LU_TYPE 915→960`、`ONLY_DEST 190→211`、`LOC_FG 150→159`，与「插入数 − 冲突行数」完全吻合；`LOC_FG` 目标 PK 25 被删除、基准 PK 44 按 REMAP 插入且列值来自基准；唯一键样本行数均为 1（无重复）。
+- 纯键映射表（LU_TYPE / ONLY_DEST）无「非主键、非唯一键」列，UPDATE_BY_UK 记为 warning「除主键/唯一键外没有可更新列，唯一键裁决跳过该行」，目标行保持不变（等效消费该 INSERT）——脚本与界面执行行为一致。
+- 单测：`ConflictAdjudicationServiceTest`（6）、`UniqueKeyConflictDetectionServiceTest`、`DataScriptServiceImplConflictTest`（含 filtered index 断言）；全量 `build.ps1` → `Tests run: 228 / Failures 0 / Errors 0`。
+- 截图与记录：`.verify/ui/ui-r11/conflict-rows.png`、`conflict-row-modal.png`、`data-conflict-notice.png`。
+
 **UI 迭代记录**：功能迭代 round0–22（详见 `.verify/ui/ROUNDS.md`，截图在 `.verify/ui/round*/`）；此后进行了一轮完整 UI 重设计（5 轮：基座/数据界面/流程浮层/交互响应式/全局审计，截图在 `.verify/ui/ui-r1/`、`ui-r2/`、`ui-r3/`、`ui-r5/`），随后交付 4 项增强（暗色主题 / 紧凑密度 / 骨架屏与空态插画 / 自绘图标）与中英双语（截图 `.verify/ui/ui-r7/`）。
 
 ---
@@ -418,12 +441,19 @@ data/
 **Q：怎么切暗色主题 / 紧凑模式 / 英文？**
 顶栏右侧三枚开关：月亮/太阳（主题）、滑杆（密度）、中/EN（语言）；选择会记住（localStorage），刷新和重开浏览器都保留，已打开的标签页也会即时同步。
 
+**Q：提示「唯一键冲突」但主键明明不同？**
+数据比对以主键为身份；表上另有唯一索引时，主键不同也可能撞唯一键。每次数据比对后会自动做一次只读检测，结果写在比对结果里；到「合并引导 → 数据合并」的「唯一键冲突裁决」面板里，可整组或逐行选择「按唯一键更新」或「主键重映射」。未裁决的冲突会阻止执行合并；裁决同时用于导出脚本与界面执行。
+
+**Q：裁决后为什么提示「除主键/唯一键外没有可更新列」？**
+某些表是纯键映射表（只有主键和唯一键列），「按唯一键更新」没有可写的列，工具按 warning 跳过该行（等效于消费掉这条 INSERT），目标行保持原样；这属于预期行为，不是失败。
+
 **Q：切到 English 后个别地方还是中文？**
 界面文案已全量翻译；仍显示中文的通常是**数据值**（连接名、库名、表名、字段名、行内容、审计详情/后端异常原文）或本版本之后新增、尚未补字典的文案。前者属预期（数据值保持原样），后者在 `static/js/i18n.js` 补一条即可；其它语言（日/韩等）可后续按同一机制追加字典。
 
 ---
 
 *构建产物：`target/dbmerge.jar`。数据目录：`./data`（相对启动工作目录）。*
+
 
 
 

@@ -23,6 +23,12 @@ public class UniqueKeyConflict {
     /** 唯一索引名，例如 UC_M_CONNECTION_LU_TYPE。 */
     private String indexName;
 
+    /**
+     * SQL Server 筛选索引的过滤条件（{@code sys.indexes.filter_definition}），为空表示普通唯一索引。
+     * 检测、脚本生成与执行都必须把它带进 WHERE，否则会误判/误伤同表其它行。
+     */
+    private String filter;
+
     /** 索引列（按索引定义顺序）。 */
     @Builder.Default
     private List<String> columns = new ArrayList<>();

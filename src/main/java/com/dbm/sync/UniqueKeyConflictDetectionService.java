@@ -102,6 +102,7 @@ public class UniqueKeyConflictDetectionService {
             List<String> keys = conflict.sampleKeys() == null ? new ArrayList<>() : new ArrayList<>(conflict.sampleKeys());
             table.getConflicts().add(UniqueKeyConflict.builder()
                     .indexName(conflict.indexName())
+                    .filter(conflict.filter())
                     .columns(columns)
                     .conflictRows(conflict.conflictRows())
                     .sampleKey(conflict.sampleKey())

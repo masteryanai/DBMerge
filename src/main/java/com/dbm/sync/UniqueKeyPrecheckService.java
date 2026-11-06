@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
 
@@ -53,10 +55,13 @@ public class UniqueKeyPrecheckService {
     /** 每次从行存储读取的页大小。 */
     private static final int PAGE = 500;
     /** 每个冲突索引最多回传多少个冲突键值样例，供合并引导逐行裁决。 */
-    private static final int MAX_SAMPLE_KEYS = 200;
+    private static final int MAX_SAMPLE_KEYS = 1000;
     /** 单张表预检超时（毫秒），超时则跳过后续行扫描。 */
     private static final long TABLE_BUDGET_MS = 4_000L;
     private static final String NULL_TOKEN = "\u0000NULL";
+    /** 简单筛选索引条件：([COL] IS NULL) 或 ([COL] IS NOT NULL)。 */
+    private static final Pattern FILTER_PATTERN = Pattern.compile(
+            "^\\(?\\s*\\[?(\\w+)]?\\s+IS\\s+(NOT\\s+)?NULL\\s*\\)?$", Pattern.CASE_INSENSITIVE);
 
     private final ConnectionFactory connectionFactory;
     private final DataRowStore rowStore;
@@ -68,11 +73,16 @@ public class UniqueKeyPrecheckService {
 
     /** 一处唯一键冲突。 */
     public record Conflict(String table, String indexName, List<String> columns, String sampleKey,
-                           long conflictRows, List<String> sampleKeys) {
+                           long conflictRows, List<String> sampleKeys, String filter) {
 
         public Conflict(String table, String indexName, List<String> columns, String sampleKey,
                         long conflictRows) {
-            this(table, indexName, columns, sampleKey, conflictRows, List.of());
+            this(table, indexName, columns, sampleKey, conflictRows, List.of(), null);
+        }
+
+        public Conflict(String table, String indexName, List<String> columns, String sampleKey,
+                        long conflictRows, List<String> sampleKeys) {
+            this(table, indexName, columns, sampleKey, conflictRows, sampleKeys, null);
         }
     }
 
@@ -168,15 +178,23 @@ public class UniqueKeyPrecheckService {
         return new Report(candidates.size(), checked, skipped, conflicts, truncated);
     }
 
-    private record UniqueIndex(String name, List<String> columns) {
+    private record UniqueIndex(String name, List<String> columns, String filter) {
     }
 
     private Conflict checkIndex(Connection connection, DataDiff diff, TableDataDiff table, UniqueIndex index)
             throws SQLException {
         Set<String> targetKeys = new HashSet<>();
         DbType dialect = dialectOf(connection);
+        String filter = blankToNull(index.filter());
+        if (filter != null && filterPattern(filter) == null) {
+            log.info("唯一键预检跳过筛选索引 {}（过滤条件无法安全解析：{}）", index.name(), filter);
+            return null;
+        }
         String sql = "SELECT " + columnsSql(index.columns()) + " FROM "
                 + DbDialect.qualify(dialect, table.getSchema(), table.getName());
+        if (filter != null) {
+            sql += " WHERE " + filter;
+        }
         sql = DbDialect.applyLimit(dialect, sql, MAX_TARGET_ROWS + 1L);
         boolean overflow = false;
         try (PreparedStatement statement = connection.prepareStatement(sql);
@@ -209,6 +227,9 @@ public class UniqueKeyPrecheckService {
             }
             for (RowDiff row : rows) {
                 scanned++;
+                if (!matchesFilter(row.getOldRow(), filter)) {
+                    continue;
+                }
                 String key = keyOf(row.getOldRow(), index.columns());
                 if (key == null) {
                     continue;
@@ -235,7 +256,49 @@ public class UniqueKeyPrecheckService {
         if (conflictRows == 0) {
             return null;
         }
-        return new Conflict(table.key(), index.name(), index.columns(), sample, conflictRows, samples);
+        return new Conflict(table.key(), index.name(), index.columns(), sample, conflictRows, samples, filter);
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** SQL Server 筛选索引目前只支持解析简单的 {@code ([COL] IS NULL)} / {@code ([COL] IS NOT NULL)}。 */
+    private static Matcher filterPattern(String filter) {
+        if (filter == null) {
+            return null;
+        }
+        Matcher matcher = FILTER_PATTERN.matcher(filter.trim());
+        return matcher.matches() ? matcher : null;
+    }
+
+    private static boolean matchesFilter(Map<String, String> values, String filter) {
+        if (filter == null) {
+            return true;
+        }
+        Matcher matcher = filterPattern(filter);
+        if (matcher == null) {
+            return false;
+        }
+        String column = matcher.group(1);
+        boolean notNull = matcher.group(2) != null;
+        String value = valueIgnoreCase(values, column);
+        return notNull ? value != null : value == null;
+    }
+
+    private static String valueIgnoreCase(Map<String, String> values, String column) {
+        if (values == null || column == null) {
+            return null;
+        }
+        if (values.containsKey(column)) {
+            return values.get(column);
+        }
+        for (Map.Entry<String, String> entry : values.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(column)) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
     /** 读取表上的唯一索引（排除主键）。 */
@@ -248,24 +311,28 @@ public class UniqueKeyPrecheckService {
     }
 
     private List<UniqueIndex> sqlServerUniqueIndexes(Connection connection, TableDataDiff table) throws SQLException {
-        String sql = "SELECT i.name AS index_name, c.name AS column_name, ic.key_ordinal "
+        String sql = "SELECT i.name AS index_name, c.name AS column_name, ic.key_ordinal, "
+                + "i.filter_definition AS filter_definition "
                 + "FROM sys.indexes i "
                 + "JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id "
                 + "JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id "
                 + "WHERE i.object_id = OBJECT_ID(?) AND i.is_unique = 1 AND i.is_primary_key = 0 "
                 + "AND ic.key_ordinal > 0 ORDER BY i.name, ic.key_ordinal";
         Map<String, List<String>> collected = new LinkedHashMap<>();
+        Map<String, String> filters = new LinkedHashMap<>();
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, table.getSchema() + "." + table.getName());
             try (ResultSet rs = statement.executeQuery()) {
                 while (rs.next()) {
-                    collected.computeIfAbsent(rs.getString("index_name"), key -> new ArrayList<>())
+                    String indexName = rs.getString("index_name");
+                    collected.computeIfAbsent(indexName, key -> new ArrayList<>())
                             .add(rs.getString("column_name"));
+                    filters.putIfAbsent(indexName, rs.getString("filter_definition"));
                 }
             }
         }
         List<UniqueIndex> result = new ArrayList<>();
-        collected.forEach((name, columns) -> result.add(new UniqueIndex(name, columns)));
+        collected.forEach((name, columns) -> result.add(new UniqueIndex(name, columns, blankToNull(filters.get(name)))));
         return result;
     }
 
@@ -299,7 +366,7 @@ public class UniqueKeyPrecheckService {
                 columns.add(entry[1]);
             }
             if (!columns.isEmpty() && !sameColumns(columns, primary)) {
-                result.add(new UniqueIndex(name, columns));
+                result.add(new UniqueIndex(name, columns, null));
             }
         });
         return result;
