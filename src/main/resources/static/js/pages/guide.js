@@ -884,13 +884,13 @@
         changedSchemaTables(diff).forEach((t) => {
             const extra = t.change === 'ADDED';
             if (extra) state.schemaIgnored.add(t.key);
-            state.schemaTables.set(t.key, !extra);
+            state.schemaTables.set(t.key, false);
         });
         const saved = state.guide && state.guide.ignoredSchemaKeys;
         if (saved && saved.length) {
             state.schemaIgnored = new Set(saved);
             state.schemaTables = new Map();
-            changedSchemaTables(diff).forEach((t) => state.schemaTables.set(t.key, !state.schemaIgnored.has(t.key)));
+            changedSchemaTables(diff).forEach((t) => state.schemaTables.set(t.key, false));
         }
     }
 
@@ -909,7 +909,7 @@
         if (!g || !g.id) return;
         clearTimeout(ignoredSyncTimer);
         ignoredSyncTimer = setTimeout(() => {
-            const dataKeys = Array.from(state.dataTables.entries()).filter(([, v]) => v === false).map(([k]) => k);
+            const dataKeys = state.dataIgnoredKeys ? Array.from(state.dataIgnoredKeys) : [];
             DBM.post('/api/guide/' + encodeURIComponent(g.id) + '/ignored', {
                 schemaKeys: Array.from(state.schemaIgnored),
                 dataTableKeys: dataKeys
@@ -1126,9 +1126,16 @@
         $('gBtnSchemaIgnore').addEventListener('click', () => {
             const keys = schemaSelectedKeys(diff);
             if (!keys.length) { DBM.toast('请先勾选要忽略的对象。', 'warn'); return; }
-            setSchemaIgnored(keys, true);
-            refreshSchemaBody(diff);
-            DBM.toast('已忽略 ' + keys.length + ' 个对象（可在「已忽略」里查看或移出）', 'ok');
+            DBM.confirm({
+                title: '把所选对象移入忽略',
+                message: '将把 ' + keys.length + ' 个对象移入忽略列表；忽略后不参与脚本生成与合并，可在「已忽略」里移出。确认忽略吗？',
+                confirmText: '确认忽略'
+            }).then((ok) => {
+                if (!ok) return;
+                setSchemaIgnored(keys, true);
+                refreshSchemaBody(diff);
+                DBM.toast('已忽略 ' + keys.length + ' 个对象（可在「已忽略」里查看或移出）', 'ok');
+            });
         });
         $('gBtnSchemaUnignore').addEventListener('click', () => {
             const keys = schemaSelectedKeys(diff);
@@ -1403,7 +1410,8 @@
         state.dataTables = new Map();
         state.dataTab = 'diff';
         state.dataSearch = '';
-        dataTablesOf(diff).forEach((t) => state.dataTables.set(t.key, !t.ignored));
+        dataTablesOf(diff).forEach((t) => state.dataTables.set(t.key, false));
+        state.dataIgnoredKeys = new Set(dataTablesOf(diff).filter((t) => t.ignored).map((t) => t.key));
     }
 
     function visibleDataTables(diff) {
@@ -1544,7 +1552,14 @@
                 .filter((t) => !t.ignored && state.dataTables.get(t.key) === true)
                 .map((t) => t.key);
             if (!keys.length) { DBM.toast('请先勾选要忽略的数据表。', 'warn'); return; }
-            setDataIgnored(keys, true);
+            DBM.confirm({
+                title: '把所选数据表移入忽略',
+                message: '将把 ' + keys.length + ' 张数据表移入忽略列表；忽略后不参与数据脚本生成与合并（数据比对页同样生效），可在「已忽略」里移出。确认忽略吗？',
+                confirmText: '确认忽略'
+            }).then((ok) => {
+                if (!ok) return;
+                setDataIgnored(keys, true);
+            });
         });
         $('gBtnDataUnignore').addEventListener('click', () => {
             const keys = visibleDataTables(diff)
@@ -1653,6 +1668,8 @@
         const url = '/api/data/diff/' + encodeURIComponent(g.dataDiffId) + '/tables/' + (ignored ? 'ignore' : 'unignore');
         DBM.post(url, { tableKeys: keys }).then((res) => {
             keys.forEach((key) => state.dataTables.set(key, !ignored));
+            if (!state.dataIgnoredKeys) state.dataIgnoredKeys = new Set();
+            keys.forEach((key) => { if (ignored) state.dataIgnoredKeys.add(key); else state.dataIgnoredKeys.delete(key); });
             syncGuideIgnored();
             if (res && typeof res.ignoredTables === 'number') {
                 // 以服务端返回为准，稍后重新拉取 diff 刷新
