@@ -73,6 +73,7 @@ public class MergeGuideService {
     private final DatabaseGuard guard;
     private final AuditService audit;
     private final UniqueKeyPrecheckService precheckService;
+    private final ConflictAdjudicationService conflictAdjudication;
 
     public MergeGuideService(MergeGuideRepository guides,
                              ProfileRepository profiles,
@@ -85,7 +86,8 @@ public class MergeGuideService {
                              DataSyncService dataSync,
                              DatabaseGuard guard,
                              AuditService audit,
-                             UniqueKeyPrecheckService precheckService) {
+                             UniqueKeyPrecheckService precheckService,
+                             ConflictAdjudicationService conflictAdjudication) {
         this.guides = guides;
         this.profiles = profiles;
         this.schemaDiffs = schemaDiffs;
@@ -98,6 +100,7 @@ public class MergeGuideService {
         this.guard = guard;
         this.audit = audit;
         this.precheckService = precheckService;
+        this.conflictAdjudication = conflictAdjudication;
     }
 
     // ------------------------------------------------------------------ 会话
@@ -480,6 +483,9 @@ public class MergeGuideService {
 
         boolean execute = bool(body, "execute", false);
         DataSelection selection = dataSelection(body);
+        if (execute) {
+            requireConflictsDecided(guide);
+        }
 
         // 执行前的服务端兜底：浏览器已做过预检并让用户确认，但直接调用 API 时也要挡住。
         if (execute && selection.isIncludeInserts() && !bool(body, "ignoreUniqueConflicts", false)) {
@@ -550,8 +556,55 @@ public class MergeGuideService {
 
     // -------------------------------------------------------------- 最终导出
 
+    // -------------------------------------------------------- 唯一键冲突裁决
+
+    /** 冲突裁决视图：按「表 + 唯一索引」分组，附样例键值、已裁决/未裁决与失效裁决。 */
+    public Map<String, Object> conflicts(String id) {
+        return conflictAdjudication.view(guides.findRequired(id));
+    }
+
+    /** 裁决：单行（keyValues）或整组（batch=true）；REMAP_PK 需要目标表无子表外键。 */
+    public Map<String, Object> decideConflicts(String id, Map<String, Object> body) {
+        MergeGuide guide = guides.findRequired(id);
+        conflictAdjudication.decide(guide, body);
+        touch(guide);
+        guides.save(guide);
+        audit.info("GUIDE_CONFLICT_DECIDE", id,
+                "table=" + str(body, "table") + " index=" + str(body, "indexName")
+                        + " mode=" + str(body, "mode") + (bool(body, "batch", false) ? " batch" : ""));
+        return conflictAdjudication.view(guide);
+    }
+
+    /** 撤销裁决（按表/索引/键值，参数可省略表示范围更大）。 */
+    public Map<String, Object> clearConflictDecision(String id, Map<String, Object> body) {
+        MergeGuide guide = guides.findRequired(id);
+        int removed = conflictAdjudication.clear(guide, body);
+        touch(guide);
+        guides.save(guide);
+        audit.info("GUIDE_CONFLICT_CLEAR", id, "removed=" + removed);
+        Map<String, Object> view = conflictAdjudication.view(guide);
+        view.put("removed", removed);
+        return view;
+    }
+
+    /** 未裁决的唯一键冲突会阻止数据执行与最终导出。 */
+    private void requireConflictsDecided(MergeGuide guide) {
+        if (guide.getDataDiffId() == null || !conflictAdjudication.hasConflicts(guide)) {
+            return;
+        }
+        List<String> labels = conflictAdjudication.undecidedIndexLabels(guide);
+        if (labels.isEmpty()) {
+            return;
+        }
+        String shown = String.join("；", labels.subList(0, Math.min(3, labels.size())));
+        throw new IllegalArgumentException("还有 " + labels.size()
+                + " 个唯一键冲突组未裁决，请先在「冲突裁决」里处理后再继续："
+                + shown + (labels.size() > 3 ? "；…" : ""));
+    }
+
     public Map<String, Object> finalizeGuide(String id, Map<String, Object> body) {
         MergeGuide guide = guides.findRequired(id);
+        requireConflictsDecided(guide);
         String structureText = guides.readScript(id, STRUCTURE_SCRIPT);
         String dataText = guides.readScript(id, DATA_SCRIPT);
 

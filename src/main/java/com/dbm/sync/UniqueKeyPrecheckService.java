@@ -52,6 +52,8 @@ public class UniqueKeyPrecheckService {
     private static final int MAX_SCAN_ROWS = 20_000;
     /** 每次从行存储读取的页大小。 */
     private static final int PAGE = 500;
+    /** 每个冲突索引最多回传多少个冲突键值样例，供合并引导逐行裁决。 */
+    private static final int MAX_SAMPLE_KEYS = 200;
     /** 单张表预检超时（毫秒），超时则跳过后续行扫描。 */
     private static final long TABLE_BUDGET_MS = 4_000L;
     private static final String NULL_TOKEN = "\u0000NULL";
@@ -66,7 +68,12 @@ public class UniqueKeyPrecheckService {
 
     /** 一处唯一键冲突。 */
     public record Conflict(String table, String indexName, List<String> columns, String sampleKey,
-                           long conflictRows) {
+                           long conflictRows, List<String> sampleKeys) {
+
+        public Conflict(String table, String indexName, List<String> columns, String sampleKey,
+                        long conflictRows) {
+            this(table, indexName, columns, sampleKey, conflictRows, List.of());
+        }
     }
 
     /** 预检结果。 */
@@ -192,6 +199,7 @@ public class UniqueKeyPrecheckService {
         }
         long conflictRows = 0;
         String sample = null;
+        List<String> samples = new ArrayList<>();
         int scanned = 0;
         int offset = 0;
         while (scanned < MAX_SCAN_ROWS) {
@@ -207,8 +215,12 @@ public class UniqueKeyPrecheckService {
                 }
                 if (targetKeys.contains(key)) {
                     conflictRows++;
+                    String display = displayKey(row.getOldRow(), index.columns());
                     if (sample == null) {
-                        sample = displayKey(row.getOldRow(), index.columns());
+                        sample = display;
+                    }
+                    if (samples.size() < MAX_SAMPLE_KEYS && !samples.contains(display)) {
+                        samples.add(display);
                     }
                 }
                 if (scanned >= MAX_SCAN_ROWS) {
@@ -223,7 +235,7 @@ public class UniqueKeyPrecheckService {
         if (conflictRows == 0) {
             return null;
         }
-        return new Conflict(table.key(), index.name(), index.columns(), sample, conflictRows);
+        return new Conflict(table.key(), index.name(), index.columns(), sample, conflictRows, samples);
     }
 
     /** 读取表上的唯一索引（排除主键）。 */

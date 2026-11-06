@@ -125,6 +125,29 @@ public class GuideController {
         return guideService.applyData(id, body == null ? Map.of() : body);
     }
 
+    /** 唯一键冲突裁决视图（issue #8）：按「表 + 唯一索引」分组，含样例键值与裁决状态。 */
+    @GetMapping("/api/guide/{id}/conflicts")
+    @ResponseBody
+    public Map<String, Object> conflicts(@PathVariable String id) {
+        return guideService.conflicts(id);
+    }
+
+    /** 保存裁决：单行（keyValues）或整组（batch=true）。 */
+    @PostMapping("/api/guide/{id}/conflicts/decide")
+    @ResponseBody
+    public Map<String, Object> decideConflicts(@PathVariable String id,
+                                               @RequestBody(required = false) Map<String, Object> body) {
+        return guideService.decideConflicts(id, body == null ? Map.of() : body);
+    }
+
+    /** 撤销裁决。 */
+    @PostMapping("/api/guide/{id}/conflicts/clear")
+    @ResponseBody
+    public Map<String, Object> clearConflictDecision(@PathVariable String id,
+                                                     @RequestBody(required = false) Map<String, Object> body) {
+        return guideService.clearConflictDecision(id, body == null ? Map.of() : body);
+    }
+
     /** 回退到之前的步骤：作废之后的比对结果与脚本，由前端重新触发比对。 */
     @PostMapping("/api/guide/{id}/back")
     @ResponseBody

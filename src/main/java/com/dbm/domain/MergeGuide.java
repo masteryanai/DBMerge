@@ -110,6 +110,13 @@ public class MergeGuide {
     @Builder.Default
     private List<String> ignoredDataTableKeys = new ArrayList<>();
 
+    /** 唯一键冲突裁决（表 + 唯一索引 + 键值；跨重新比对保留） */
+    @Builder.Default
+    private List<ConflictDecision> conflictDecisions = new ArrayList<>();
+
+    /** 最近一次唯一键冲突检测的时间 */
+    private Instant conflictCheckedAt;
+
     @Builder.Default
     private List<String> warnings = new ArrayList<>();
 

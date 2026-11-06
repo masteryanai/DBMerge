@@ -99,11 +99,13 @@ public class UniqueKeyConflictDetectionService {
                 continue;
             }
             List<String> columns = conflict.columns() == null ? new ArrayList<>() : new ArrayList<>(conflict.columns());
+            List<String> keys = conflict.sampleKeys() == null ? new ArrayList<>() : new ArrayList<>(conflict.sampleKeys());
             table.getConflicts().add(UniqueKeyConflict.builder()
                     .indexName(conflict.indexName())
                     .columns(columns)
                     .conflictRows(conflict.conflictRows())
                     .sampleKey(conflict.sampleKey())
+                    .keys(keys)
                     .build());
             table.setConflictRows(table.getConflictRows() + conflict.conflictRows());
         }

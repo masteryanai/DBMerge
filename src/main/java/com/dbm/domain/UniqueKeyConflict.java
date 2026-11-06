@@ -32,4 +32,11 @@ public class UniqueKeyConflict {
 
     /** 一条冲突行样例（唯一键值拼接），便于界面展示。 */
     private String sampleKey;
+
+    /**
+     * 冲突键值样例列表（最多 200 条），供合并引导逐行裁决。
+     * 当 {@code conflictRows > keys.size()} 时表示还有未展开的冲突行，整组裁决需按索引批量处理。
+     */
+    @Builder.Default
+    private List<String> keys = new ArrayList<>();
 }
