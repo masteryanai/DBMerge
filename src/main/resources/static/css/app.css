@@ -5500,3 +5500,9 @@ a.btn--ghost, a.btn--ghost:visited { color: var(--text); }
 .guide-step.is-clickable { cursor: pointer; }
 .guide-step.is-clickable:hover { color: var(--brand-600); }
 .guide-step.is-clickable:hover .guide-step__no { border-color: var(--brand-300, #93b4f5); }
+
+/* 唯一键预检冲突列表（合并引导数据合并执行前） */
+.precheck-list { margin-top: 8px; border-top: 1px solid var(--border); }
+.precheck-list__row { padding: 7px 0; border-bottom: 1px dashed var(--border); }
+.precheck-list__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.precheck-list__key { margin-top: 3px; font-size: 11.5px; color: var(--text-3); overflow-wrap: anywhere; }

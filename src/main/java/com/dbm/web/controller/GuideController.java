@@ -109,6 +109,14 @@ public class GuideController {
         return guideService.applyStructure(id, body == null ? Map.of() : body);
     }
 
+    /** 数据合并执行前的唯一键预检：只读待升级库，返回会冲突的表/索引/样例值。 */
+    @PostMapping("/api/guide/{id}/precheck-data")
+    @ResponseBody
+    public Map<String, Object> precheckData(@PathVariable String id,
+                                            @RequestBody(required = false) Map<String, Object> body) {
+        return guideService.precheckData(id, body == null ? Map.of() : body);
+    }
+
     /** 数据合并：生成脚本并保存；execute=true 时同时在待升级库执行。 */
     @PostMapping("/api/guide/{id}/data")
     @ResponseBody

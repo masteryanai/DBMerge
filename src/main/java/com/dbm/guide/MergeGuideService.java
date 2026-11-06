@@ -41,6 +41,7 @@ import com.dbm.store.ProfileRepository;
 import com.dbm.store.SchemaDiffRepository;
 import com.dbm.sync.DataSyncService;
 import com.dbm.sync.SchemaSyncService;
+import com.dbm.sync.UniqueKeyPrecheckService;
 
 /**
  * 「合并引导」的主流程：准备库 → 结构合并 → 数据合并 → 整体导出。
@@ -70,6 +71,7 @@ public class MergeGuideService {
     private final DataSyncService dataSync;
     private final DatabaseGuard guard;
     private final AuditService audit;
+    private final UniqueKeyPrecheckService precheckService;
 
     public MergeGuideService(MergeGuideRepository guides,
                              ProfileRepository profiles,
@@ -81,7 +83,8 @@ public class MergeGuideService {
                              SchemaSyncService schemaSync,
                              DataSyncService dataSync,
                              DatabaseGuard guard,
-                             AuditService audit) {
+                             AuditService audit,
+                             UniqueKeyPrecheckService precheckService) {
         this.guides = guides;
         this.profiles = profiles;
         this.schemaDiffs = schemaDiffs;
@@ -93,6 +96,7 @@ public class MergeGuideService {
         this.dataSync = dataSync;
         this.guard = guard;
         this.audit = audit;
+        this.precheckService = precheckService;
     }
 
     // ------------------------------------------------------------------ 会话
@@ -416,6 +420,54 @@ public class MergeGuideService {
 
     // -------------------------------------------------------------- 数据合并
 
+    /**
+     * 数据合并执行前的唯一键预检：只读待升级库，找出「待插入行的唯一键值已存在」的表。
+     * 数据比对按主键匹配，唯一键冲突无法在比对阶段发现，必须单独预检。
+     */
+    public Map<String, Object> precheckData(String id, Map<String, Object> body) {
+        MergeGuide guide = guides.findRequired(id);
+        DataDiff diff = dataDiffs.findRequired(str(body, "dataDiffId") == null
+                ? require(guide.getDataDiffId(), "还没有数据比对结果，请先完成数据比对。")
+                : str(body, "dataDiffId"));
+        Profile target = requireWritableTarget(guide);
+        DataSelection selection = dataSelection(body);
+        UniqueKeyPrecheckService.Report report = precheckService.precheck(target, diff, selection);
+
+        List<Map<String, Object>> conflicts = new ArrayList<>();
+        for (UniqueKeyPrecheckService.Conflict conflict : report.conflicts()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("table", conflict.table());
+            item.put("indexName", conflict.indexName());
+            item.put("columns", conflict.columns());
+            item.put("sampleKey", conflict.sampleKey());
+            item.put("conflictRows", conflict.conflictRows());
+            conflicts.add(item);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ok", true);
+        result.put("diffId", diff.getId());
+        result.put("candidateTables", report.candidateTables());
+        result.put("checkedTables", report.checkedTables());
+        result.put("conflictRows", report.conflictRows());
+        result.put("partial", report.truncated());
+        result.put("skippedTables", report.skippedTables());
+        result.put("conflicts", conflicts);
+        return result;
+    }
+
+    private DataSelection dataSelection(Map<String, Object> body) {
+        Set<String> wanted = keys(body, "tableKeys");
+        DataSelection selection = new DataSelection();
+        selection.setIncludeInserts(bool(body, "includeInserts", true));
+        selection.setIncludeUpdates(bool(body, "includeUpdates", true));
+        selection.setIncludeDeletes(bool(body, "includeDeletes", false));
+        selection.setSingleTransaction(bool(body, "singleTransaction", false));
+        if (!wanted.isEmpty()) {
+            selection.setTableKeys(new ArrayList<>(wanted));
+        }
+        return selection;
+    }
+
     public Map<String, Object> applyData(String id, Map<String, Object> body) {
         MergeGuide guide = guides.findRequired(id);
         DataDiff diff = dataDiffs.findRequired(str(body, "dataDiffId") == null
@@ -425,16 +477,7 @@ public class MergeGuideService {
         Profile baseline = requireBaseline(guide);
 
         boolean execute = bool(body, "execute", false);
-        Set<String> wanted = keys(body, "tableKeys");
-
-        DataSelection selection = new DataSelection();
-        selection.setIncludeInserts(bool(body, "includeInserts", true));
-        selection.setIncludeUpdates(bool(body, "includeUpdates", true));
-        selection.setIncludeDeletes(bool(body, "includeDeletes", false));
-        selection.setSingleTransaction(bool(body, "singleTransaction", false));
-        if (!wanted.isEmpty()) {
-            selection.setTableKeys(new ArrayList<>(wanted));
-        }
+        DataSelection selection = dataSelection(body);
 
         SqlScript script = dataScripts.buildScript(diff, selection, target.getDbType(),
                 target.getDatabase(), baseline.getDatabase());

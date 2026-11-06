@@ -1902,6 +1902,25 @@
             .map((t) => t.key);
     }
 
+    function dataPrecheckHtml(pre) {
+        const list = (pre.conflicts || []).slice(0, 6).map((c) => {
+            const rows = c.conflictRows ? '<span class="badge badge--warn">约 ' + num(c.conflictRows) + ' 行</span>' : '';
+            const sample = c.sampleKey
+                ? '<div class="precheck-list__key mono" title="' + esc(c.sampleKey) + '">样例 ' + esc(c.sampleKey) + '</div>' : '';
+            return '<div class="precheck-list__row">'
+                + '<div class="precheck-list__head"><b>' + esc(c.table) + '</b>'
+                + '<span class="muted">索引 ' + esc(c.indexName || '-') + '</span>' + rows + '</div>'
+                + sample + '</div>';
+        }).join('');
+        const more = (pre.conflicts || []).length > 6
+            ? '<div class="muted fs-12 mt-4">…共 ' + num(pre.conflicts.length) + ' 处冲突</div>' : '';
+        const partial = pre.partial
+            ? '<div class="muted fs-12 mt-4">预检只覆盖了部分表（' + num(pre.checkedTables) + '/' + num(pre.candidateTables) + ' 张），仍可能有其它冲突。</div>' : '';
+        return '<div>以下表的待插入行，其唯一键值在待升级库中已存在（数据比对按主键匹配，无法在比对阶段发现）：</div>'
+            + '<div class="precheck-list">' + list + '</div>' + more + partial
+            + '<div class="mt-12">继续执行会在运行期报唯一键错误并回滚；建议先排除这些表，或清理副本库中的冲突行。仍然继续吗？</div>';
+    }
+
     function submitData(diff, execute) {
         if (state.busy) { DBM.toast('正在处理中，请勿重复操作。', 'warn'); return; }
         const keys = dataSelectionFromTable(diff);
@@ -1919,7 +1938,31 @@
             includeDeletes: $('gIncDeletes').checked,
             singleTransaction: $('gSingleTx').checked
         };
-        const btn = execute ? $('gBtnDataApply') : $('gBtnDataSave');
+        if (!execute) {
+            postData(body, false);
+            return;
+        }
+        DBM.post('/api/guide/' + encodeURIComponent(state.guide.id) + '/precheck-data', body)
+            .then((pre) => {
+                if (!pre || !pre.conflicts || !pre.conflicts.length) {
+                    postData(body, true);
+                    return;
+                }
+                DBM.confirm({
+                    title: '检测到唯一键冲突',
+                    message: dataPrecheckHtml(pre),
+                    size: 'modal--wide',
+                    confirmText: '仍然继续执行',
+                    tone: 'danger'
+                }).then((ok) => { if (ok) postData(body, true); });
+            })
+            .catch((e) => {
+                DBM.toast('唯一键预检未完成：' + e.message + '；继续执行仍可能遇到唯一键冲突。', 'warn', 8000);
+                postData(body, true);
+            });
+    }
+
+    function postData(body, execute) {
         setBusy(btn, true);
         showBusy(execute ? '正在执行数据合并…' : '正在生成数据脚本…',
             execute ? '数据合并执行中；' + (body.singleTransaction ? '整库单事务，任一表失败会回滚本次全部数据' : '按表提交，失败的表会单独回滚') + '；请勿重复点击。'

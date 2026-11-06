@@ -228,6 +228,7 @@
             message: '',
             details: [],
             tone: 'warn',
+            size: '',
             confirmText: '确认执行',
             cancelText: '取消',
             requireTyping: null,   // 需要用户输入的文本（如数据库名）
@@ -265,6 +266,7 @@
             const m = DBM.modal({
                 title: opt.title,
                 icon: icon,
+                size: opt.size,
                 body: html,
                 danger: opt.tone === 'danger',
                 confirmText: opt.confirmText,
