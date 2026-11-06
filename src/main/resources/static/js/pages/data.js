@@ -268,6 +268,7 @@
         state.change = 'INSERT';
 
         renderStats();
+        renderConflictNotice(detail);
         renderDiffList();
         $('statsPanel').classList.remove('hidden');
         $('resultPanel').classList.remove('hidden');
@@ -291,6 +292,25 @@
             DBM.toast('已按默认策略忽略 ' + num(tsOnly) +
                 ' 张「仅创建/修改时间不同」的表（可在「已忽略」里移出）', 'info', 7000);
         }
+    }
+
+    /* ------------------------------------------------- 唯一键冲突只读提示卡 */
+    function renderConflictNotice(brief) {
+        const box = $('conflictNotice');
+        if (!box) return;
+        const tables = brief && brief.conflictTables ? brief.conflictTables : 0;
+        const rows = brief && brief.conflictRows ? brief.conflictRows : 0;
+        if (!tables && !rows) {
+            box.classList.add('hidden');
+            box.innerHTML = '';
+            return;
+        }
+        box.innerHTML = '<i class="bi bi-exclamation-triangle"></i> <b>唯一键冲突：</b>'
+            + num(tables) + ' 张表 / ' + num(rows) + ' 行待插入数据的唯一键在待升级库中已存在。'
+            + '本页只读、不会自动改写；请到「合并引导 → 数据合并」里裁决'
+            + '（按唯一键更新或主键重映射），否则执行合并会被阻止。'
+            + ' <a class="btn btn--xs" href="/guide" target="_top">去合并引导处理</a>';
+        box.classList.remove('hidden');
     }
 
     /* ----------------------------------------------------------------- 统计卡 */

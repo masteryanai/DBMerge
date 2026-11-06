@@ -1503,6 +1503,15 @@
             + '  </div>'
             + '  <div id="gDataResult"></div>'
             + '</div>'
+            + '<div id="gConflictPanel" class="guide-panel hidden" style="margin-top:10px">'
+            + '  <div class="guide-tabs"><span class="guide-tabs__title">唯一键冲突裁决</span>'
+            + '    <span class="badge badge--warn" id="gConflictBadge"></span>'
+            + '    <span class="muted fs-12" id="gConflictHint" style="margin-left:auto"></span></div>'
+            + '  <div class="guide-tables" style="max-height:260px"><table><thead><tr>'
+            + '    <th>表</th><th>唯一索引</th><th style="width:90px">冲突行</th><th>样例键值</th><th style="width:150px">状态</th><th style="width:210px">操作</th>'
+            + '  </tr></thead><tbody id="gConflictBody"></tbody></table></div>'
+            + '  <div id="gConflictStale" class="fs-12 muted" style="margin-top:6px"></div>'
+            + '</div>'
             + '<div class="guide-actions guide-actions--next">'
             + '  <button type="button" class="btn btn--primary" id="gBtnToDone">下一步：导出脚本 <i class="bi bi-arrow-right"></i></button>'
             + '</div>';
@@ -1584,6 +1593,189 @@
 
         refreshDataBody(diff);
         if (state.lastData) renderDataResult(state.lastData);
+        loadConflicts();
+    }
+
+    // ---------------------------------------------------- 唯一键冲突裁决面板
+
+    let conflictGroupsCache = [];
+
+    const CONFLICT_MODE_LABEL = {
+        UPDATE_BY_UK: '按唯一键更新',
+        REMAP_PK: '主键重映射'
+    };
+
+    function loadConflicts() {
+        const panel = $('gConflictPanel');
+        if (!panel) return;
+        DBM.get('/api/guide/' + encodeURIComponent(state.guide.id) + '/conflicts')
+            .then((view) => renderConflicts(view))
+            .catch(() => { panel.classList.add('hidden'); updateConflictGuard(0); });
+    }
+
+    function renderConflicts(view) {
+        const panel = $('gConflictPanel');
+        if (!panel) return;
+        const summary = (view && view.summary) || {};
+        const groups = (view && view.groups) || [];
+        const stale = (view && view.staleDecisions) || [];
+        panel.classList.toggle('hidden', groups.length === 0 && stale.length === 0);
+        if (groups.length === 0) {
+            updateConflictGuard(0);
+            return;
+        }
+        const undecided = summary.undecidedGroups || 0;
+        $('gConflictBadge').textContent = groups.length + ' 组 · '
+            + (summary.conflictRows || 0).toLocaleString('zh-CN') + ' 行';
+        $('gConflictHint').textContent = undecided > 0
+            ? ('还有 ' + undecided + ' 组未裁决，执行合并会被阻止；可整组或逐行裁决。')
+            : '全部冲突已裁决；脚本会把对应 INSERT 改写为更新或重映射。';
+        conflictGroupsCache = groups;
+        $('gConflictBody').innerHTML = groups.map(conflictGroupRow).join('');
+        bindConflictEvents();
+        $('gConflictStale').textContent = stale.length
+            ? ('失效裁决 ' + stale.length + ' 条（本次比对找不到对应键值，需复核）：'
+                + stale.map((s) => s.table + ' / ' + s.indexName + ' / ' + s.keyValue).join('；'))
+            : '';
+        updateConflictGuard(undecided);
+    }
+
+    function conflictGroupRow(group) {
+        const keys = group.keys || [];
+        const shown = keys.slice(0, 3);
+        const rest = keys.length - shown.length;
+        const keyHtml = shown.map((entry) => conflictKeyChip(entry)).join('')
+            + (rest > 0 ? '<span class="gconf-key gconf-key--more">+' + rest + ' 键</span>' : '')
+            + (group.remainingUndecidedRows > 0
+                ? '<span class="gconf-key gconf-key--more">另 ' + group.remainingUndecidedRows + ' 行未取样</span>'
+                : '');
+        const status = group.decided
+            ? '<span class="badge badge--success">已裁决</span>'
+                + (group.batchMode ? ' <span class="fs-12 muted">整组 · ' + esc(CONFLICT_MODE_LABEL[group.batchMode] || group.batchMode) + '</span>' : '')
+            : '<span class="badge badge--warn">未裁决</span>'
+                + ' <span class="fs-12 muted">' + (group.undecidedKeys || []).length + ' / ' + keys.length + ' 键</span>';
+        return '<tr data-table="' + esc(group.table) + '" data-index="' + esc(group.indexName) + '">'
+            + '<td class="mono">' + esc(group.table) + '</td>'
+            + '<td><span class="mono fs-12">' + esc(group.indexName) + '</span><br><span class="fs-12 muted">'
+            + esc((group.columns || []).join(', ')) + '</span></td>'
+            + '<td>' + (group.conflictRows || 0).toLocaleString('zh-CN') + '</td>'
+            + '<td><div class="gconf-keys">' + keyHtml + '</div></td>'
+            + '<td>' + status + '</td>'
+            + '<td><div class="gconf-actions">'
+            + '<button type="button" class="btn btn--xs" data-conflict-mode="UPDATE_BY_UK" data-batch="1">整组·更新</button>'
+            + '<button type="button" class="btn btn--xs" data-conflict-mode="REMAP_PK" data-batch="1">整组·重映射</button>'
+            + (keys.length ? '<button type="button" class="btn btn--xs btn--ghost" data-conflict-keys="1">逐行裁决</button>' : '')
+            + (group.batchMode ? '<button type="button" class="btn btn--xs btn--ghost" data-conflict-clear="1">撤销整组</button>' : '')
+            + '</div></td>'
+            + '</tr>';
+    }
+
+    function conflictKeyChip(entry) {
+        const key = entry.keyValue == null ? '（空）' : entry.keyValue;
+        const decided = entry.mode
+            ? '<span class="gconf-mode">' + esc(CONFLICT_MODE_LABEL[entry.mode] || entry.mode) + '</span>'
+            : '';
+        return '<span class="gconf-key" title="' + esc(entry.keyValue == null ? '' : entry.keyValue) + '">'
+            + '<span class="gconf-keyvalue mono">' + esc(key) + '</span>' + decided + '</span>';
+    }
+
+    /** 逐行裁决弹窗：列出该组所有样例键值，可单键裁决/撤销。 */
+    function openConflictKeys(table, indexName, group) {
+        const keys = group.keys || [];
+        const rows = keys.map((entry) => {
+            const decided = entry.mode;
+            const ops = decided
+                ? '<button type="button" class="btn btn--xs btn--ghost" data-modal-clear="1" data-key-value="' + esc(entry.keyValue) + '">撤销</button>'
+                : '<button type="button" class="btn btn--xs" data-modal-mode="UPDATE_BY_UK" data-key-value="' + esc(entry.keyValue) + '">按唯一键更新</button>'
+                    + '<button type="button" class="btn btn--xs btn--ghost" data-modal-mode="REMAP_PK" data-key-value="' + esc(entry.keyValue) + '">主键重映射</button>';
+            return '<tr><td class="mono" style="overflow-wrap:anywhere">' + esc(entry.keyValue) + '</td>'
+                + '<td>' + (decided ? '<span class="badge badge--success">' + esc(CONFLICT_MODE_LABEL[entry.mode] || entry.mode) + '</span>' : '<span class="badge badge--warn">未裁决</span>') + '</td>'
+                + '<td class="gconf-modal-ops">' + ops + '</td></tr>';
+        }).join('');
+        const html = '<div class="fs-12 muted" style="margin-bottom:6px">'
+            + esc(table) + ' / ' + esc(indexName) + ' · 冲突 ' + (group.conflictRows || 0).toLocaleString('zh-CN')
+            + ' 行；单键裁决优先于整组裁决。' + (group.remainingUndecidedRows > 0
+                ? '另有 ' + group.remainingUndecidedRows + ' 行未取样，需整组裁决。' : '') + '</div>'
+            + '<div class="table-wrap" style="max-height:52vh"><table class="table"><thead><tr>'
+            + '<th>唯一键值</th><th style="width:130px">状态</th><th style="width:230px">操作</th></tr></thead>'
+            + '<tbody>' + rows + '</tbody></table></div>';
+        const dlg = DBM.modal({ title: '逐行裁决 · ' + table, size: 'modal--wide', body: html, showFooter: false });
+        dlg.body.addEventListener('click', (event) => {
+            const btn = event.target.closest('button');
+            if (!btn) return;
+            const keyValue = btn.getAttribute('data-key-value');
+            if (btn.hasAttribute('data-modal-clear')) {
+                clearConflict(table, indexName, keyValue).then(() => dlg.close());
+                return;
+            }
+            const mode = btn.getAttribute('data-modal-mode');
+            if (!mode) return;
+            decideConflict(table, indexName, mode, keyValue, false).then(() => dlg.close());
+        });
+    }
+
+    function updateConflictGuard(undecided) {
+        const btn = $('gBtnDataApply');
+        if (!btn) return;
+        btn.disabled = undecided > 0;
+        btn.title = undecided > 0
+            ? ('还有 ' + undecided + ' 组唯一键冲突未裁决，处理后才能执行合并（可先「仅生成并保存脚本」）')
+            : '先保存脚本，再在副本上执行；默认整库单事务，任一表失败会回滚本次全部数据。';
+    }
+
+    function decideConflict(table, indexName, mode, keyValue, batch) {
+        const body = { table: table, indexName: indexName, mode: mode };
+        if (batch) {
+            body.batch = true;
+        } else {
+            body.keyValues = [keyValue];
+        }
+        return DBM.post('/api/guide/' + encodeURIComponent(state.guide.id) + '/conflicts/decide', body)
+            .then((view) => {
+                renderConflicts(view);
+                DBM.toast(batch ? '已整组裁决：' + (CONFLICT_MODE_LABEL[mode] || mode)
+                    : '已裁决该键值：' + (CONFLICT_MODE_LABEL[mode] || mode), 'ok');
+            })
+            .catch(DBM.error);
+    }
+
+    function clearConflict(table, indexName, keyValue) {
+        const body = { table: table, indexName: indexName };
+        if (keyValue != null) body.keyValue = keyValue;
+        return DBM.post('/api/guide/' + encodeURIComponent(state.guide.id) + '/conflicts/clear', body)
+            .then((view) => {
+                renderConflicts(view);
+                DBM.toast('已撤销裁决' + (view.removed ? '（' + view.removed + ' 条）' : ''), 'ok');
+            })
+            .catch(DBM.error);
+    }
+
+    function bindConflictEvents() {
+        const body = $('gConflictBody');
+        if (!body || body.dataset.bound === '1') return;
+        body.dataset.bound = '1';
+        body.addEventListener('click', (event) => {
+            const btn = event.target.closest('button');
+            if (!btn) return;
+            const tr = btn.closest('tr');
+            if (!tr) return;
+            const table = tr.getAttribute('data-table');
+            const indexName = tr.getAttribute('data-index');
+            if (!table || !indexName) return;
+            if (btn.hasAttribute('data-conflict-keys')) {
+                const group = conflictGroupsCache.find((g) => g.table === table && g.indexName === indexName);
+                if (group) openConflictKeys(table, indexName, group);
+                return;
+            }
+            if (btn.hasAttribute('data-conflict-clear')) {
+                clearConflict(table, indexName, btn.getAttribute('data-key-value'));
+                return;
+            }
+            const mode = btn.getAttribute('data-conflict-mode');
+            if (!mode) return;
+            const keyValue = btn.getAttribute('data-key-value');
+            decideConflict(table, indexName, mode, keyValue, btn.getAttribute('data-batch') === '1');
+        });
     }
 
     function refreshDataBody(diff) {
