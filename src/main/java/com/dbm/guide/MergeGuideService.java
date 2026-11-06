@@ -41,6 +41,7 @@ import com.dbm.store.ProfileRepository;
 import com.dbm.store.SchemaDiffRepository;
 import com.dbm.sync.DataSyncService;
 import com.dbm.sync.SchemaSyncService;
+import com.dbm.sync.UniqueKeyPrecheckResponse;
 import com.dbm.sync.UniqueKeyPrecheckService;
 
 /**
@@ -426,10 +427,7 @@ public class MergeGuideService {
      */
     public Map<String, Object> precheckData(String id, Map<String, Object> body) {
         MergeGuide guide = guides.findRequired(id);
-        DataDiff diff = dataDiffs.findRequired(str(body, "dataDiffId") == null
-                ? require(guide.getDataDiffId(), "还没有数据比对结果，请先完成数据比对。")
-                : str(body, "dataDiffId"));
-        Profile target = requireWritableTarget(guide);
+        DataContext ctx = dataContext(guide, body);
         DataSelection selection = dataSelection(body);
         if (!selection.isIncludeInserts()) {
             Map<String, Object> skipped = new LinkedHashMap<>();
@@ -442,28 +440,22 @@ public class MergeGuideService {
             skipped.put("skipped", "未勾选「待插入行」，无需做唯一键预检。");
             return skipped;
         }
-        UniqueKeyPrecheckService.Report report = precheckService.precheck(target, diff, selection);
-        audit.info("GUIDE_PRECHECK", guide.getId(), "diff=" + diff.getId()
+        UniqueKeyPrecheckService.Report report = precheckService.precheck(ctx.target(), ctx.diff(), selection);
+        audit.info("GUIDE_PRECHECK", guide.getId(), "diff=" + ctx.diff().getId()
                 + " 候选=" + report.candidateTables() + " 已查=" + report.checkedTables()
                 + " 冲突行=" + report.conflictRows() + (report.truncated() ? " truncated" : ""));
+        return UniqueKeyPrecheckResponse.toMap(report, false);
+    }
 
-        List<Map<String, Object>> conflicts = new ArrayList<>();
-        for (UniqueKeyPrecheckService.Conflict conflict : report.conflicts()) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("table", conflict.table());
-            item.put("indexName", conflict.indexName());
-            item.put("sampleKey", conflict.sampleKey());
-            item.put("conflictRows", conflict.conflictRows());
-            conflicts.add(item);
-        }
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("ok", true);
-        result.put("candidateTables", report.candidateTables());
-        result.put("checkedTables", report.checkedTables());
-        result.put("conflictRows", report.conflictRows());
-        result.put("truncated", report.truncated());
-        result.put("conflicts", conflicts);
-        return result;
+    /** 合并引导里「待升级库 + 数据比对结果」的解析结果，供预检与执行共用。 */
+    private record DataContext(DataDiff diff, Profile target) {
+    }
+
+    private DataContext dataContext(MergeGuide guide, Map<String, Object> body) {
+        DataDiff diff = dataDiffs.findRequired(str(body, "dataDiffId") == null
+                ? require(guide.getDataDiffId(), "还没有数据比对结果，请先完成数据比对。")
+                : str(body, "dataDiffId"));
+        return new DataContext(diff, requireWritableTarget(guide));
     }
 
     private DataSelection dataSelection(Map<String, Object> body) {
@@ -481,10 +473,9 @@ public class MergeGuideService {
 
     public Map<String, Object> applyData(String id, Map<String, Object> body) {
         MergeGuide guide = guides.findRequired(id);
-        DataDiff diff = dataDiffs.findRequired(str(body, "dataDiffId") == null
-                ? require(guide.getDataDiffId(), "还没有数据比对结果，请先完成数据比对。")
-                : str(body, "dataDiffId"));
-        Profile target = requireWritableTarget(guide);
+        DataContext ctx = dataContext(guide, body);
+        DataDiff diff = ctx.diff();
+        Profile target = ctx.target();
         Profile baseline = requireBaseline(guide);
 
         boolean execute = bool(body, "execute", false);

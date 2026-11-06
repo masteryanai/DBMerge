@@ -41,6 +41,7 @@ import com.dbm.service.ScriptLibrary;
 import com.dbm.store.DataDiffRepository;
 import com.dbm.store.ProfileRepository;
 import com.dbm.sync.DataSyncService;
+import com.dbm.sync.UniqueKeyPrecheckResponse;
 import com.dbm.sync.UniqueKeyPrecheckService;
 
 import lombok.extern.slf4j.Slf4j;
@@ -543,25 +544,7 @@ public class DataController {
         DataSelection selection = WebSupport.dataSelection(body);
         UniqueKeyPrecheckService.Report report = precheckService.precheck(target, diff, selection);
 
-        List<Map<String, Object>> conflicts = new ArrayList<>();
-        for (UniqueKeyPrecheckService.Conflict conflict : report.conflicts()) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("table", conflict.table());
-            item.put("indexName", conflict.indexName());
-            item.put("columns", conflict.columns());
-            item.put("sampleKey", conflict.sampleKey());
-            item.put("conflictRows", conflict.conflictRows());
-            conflicts.add(item);
-        }
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("ok", true);
-        result.put("candidateTables", report.candidateTables());
-        result.put("checkedTables", report.checkedTables());
-        result.put("skippedTables", report.skippedTables());
-        result.put("truncated", report.truncated());
-        result.put("conflictTables", report.conflictTables());
-        result.put("conflictRows", report.conflictRows());
-        result.put("conflicts", conflicts);
+        Map<String, Object> result = UniqueKeyPrecheckResponse.toMap(report, true);
         audit.info("DATA_SYNC_PRECHECK", target.getId(),
                 "diff=" + diff.getId() + " 候选=" + report.candidateTables()
                         + " 已检查=" + report.checkedTables() + " 冲突表=" + report.conflictTables());

@@ -819,20 +819,10 @@
             try {
                 const pre = await DBM.post('/api/data/apply/precheck', payload);
                 if (pre && (pre.conflicts || []).length) {
-                    const rows = (pre.conflicts || []).slice(0, 8).map((item) =>
-                        '・' + item.table + '（索引 ' + item.indexName + '）：约 ' + num(item.conflictRows) +
-                        ' 行会冲突，样例 ' + (item.sampleKey || '—'));
-                    const more = (pre.conflicts || []).length > 8 ? '（仅列出前 8 条）' : '';
-                    const ok = await DBM.confirm({
-                        title: '检测到唯一键冲突',
-                        message: '以下表的待插入行，其唯一键值在待升级库中已存在（数据比对按主键匹配，' +
-                            '不会发现这类冲突；同步时可能失败）。' + more +
-                            '建议先在副本上确认这些表是否需要单独处理（排除该表 / 先清理副本冲突行），' +
-                            '或继续同步让工具按表回滚。',
-                        details: rows,
-                        tone: 'danger',
+                    const ok = await DBM.precheckConflict({
+                        pre: pre,
                         confirmText: '仍然继续同步',
-                        cancelText: '取消'
+                        intro: '以下表的待插入行，其唯一键值在待升级库中已存在（数据比对按主键匹配，不会发现这类冲突；同步时可能失败）：'
                     });
                     if (!ok) return;
                 } else if (pre && pre.truncated) {

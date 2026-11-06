@@ -1902,25 +1902,6 @@
             .map((t) => t.key);
     }
 
-    function dataPrecheckHtml(pre) {
-        const list = (pre.conflicts || []).slice(0, 6).map((c) => {
-            const rows = c.conflictRows ? '<span class="badge badge--warn">约 ' + num(c.conflictRows) + ' 行</span>' : '';
-            const sample = c.sampleKey
-                ? '<div class="precheck-list__key mono" title="' + esc(c.sampleKey) + '">样例 ' + esc(c.sampleKey) + '</div>' : '';
-            return '<div class="precheck-list__row">'
-                + '<div class="precheck-list__head"><b>' + esc(c.table) + '</b>'
-                + '<span class="muted">索引 ' + esc(c.indexName || '-') + '</span>' + rows + '</div>'
-                + sample + '</div>';
-        }).join('');
-        const more = (pre.conflicts || []).length > 6
-            ? '<div class="muted fs-12 mt-4">…共 ' + num(pre.conflicts.length) + ' 处冲突</div>' : '';
-        const partial = pre.truncated
-            ? '<div class="muted fs-12 mt-4">预检只覆盖了部分表（' + num(pre.checkedTables) + '/' + num(pre.candidateTables) + ' 张），仍可能有其它冲突。</div>' : '';
-        return '<div>以下表的待插入行，其唯一键值在待升级库中已存在（数据比对按主键匹配，无法在比对阶段发现）：</div>'
-            + '<div class="precheck-list">' + list + '</div>' + more + partial
-            + '<div class="mt-12">继续执行会在运行期报唯一键错误并回滚；建议先排除这些表，或清理副本库中的冲突行。仍然继续吗？</div>';
-    }
-
     function submitData(diff, execute) {
         if (state.busy) { DBM.toast('正在处理中，请勿重复操作。', 'warn'); return; }
         const keys = dataSelectionFromTable(diff);
@@ -1959,12 +1940,10 @@
                     postData(body, true);
                     return;
                 }
-                DBM.confirm({
-                    title: '检测到唯一键冲突',
-                    message: dataPrecheckHtml(pre),
-                    size: 'modal--wide',
+                DBM.precheckConflict({
+                    pre: pre,
                     confirmText: '仍然继续执行',
-                    tone: 'danger'
+                    intro: '以下表的待插入行，其唯一键值在待升级库中已存在（数据比对按主键匹配，无法在比对阶段发现）：'
                 }).then((ok) => {
                     if (ok) {
                         body.ignoreUniqueConflicts = true;

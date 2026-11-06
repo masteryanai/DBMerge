@@ -302,6 +302,60 @@
         });
     };
 
+    /* ------------------------------------------------- unique-key precheck dialog */
+    /**
+     * 唯一键冲突确认框：数据比对页与合并引导共用同一套渲染与文案。
+     * pre: { conflicts:[{table,indexName,conflictRows,sampleKey}], truncated, checkedTables, candidateTables }
+     * 返回 Promise<boolean>：true=继续执行，false=取消。
+     */
+    DBM.precheckConflict = function (options) {
+        const opt = Object.assign({
+            pre: null,
+            title: '检测到唯一键冲突',
+            intro: '以下表的待插入行，其唯一键值在待升级库中已存在（数据比对按主键匹配，无法在比对阶段发现）：',
+            confirmText: '仍然继续',
+            cancelText: '取消'
+        }, options || {});
+        const pre = opt.pre || {};
+        const conflicts = pre.conflicts || [];
+        if (!conflicts.length) return Promise.resolve(true);
+
+        function fmt(n) { return Number(n || 0).toLocaleString('en-US'); }
+        const max = 6;
+        let rows = conflicts.slice(0, max).map(function (item) {
+            return '<div class="precheck-list__row">' +
+                '<div class="precheck-list__head">' +
+                '<b class="mono">' + DBM.escapeHtml(item.table || '') + '</b>' +
+                '<span style="color:var(--muted)">索引 ' + DBM.escapeHtml(item.indexName || '—') + '</span>' +
+                '<span class="badge badge--warn">约 ' + fmt(item.conflictRows) + ' 行</span>' +
+                '</div>' +
+                '<div class="precheck-list__key mono">样例 ' + DBM.escapeHtml(item.sampleKey || '—') + '</div>' +
+                '</div>';
+        }).join('');
+        if (conflicts.length > max) {
+            rows += '<div class="precheck-list__more">… 共 ' + fmt(conflicts.length) +
+                ' 处冲突，仅列出前 ' + max + ' 处</div>';
+        }
+
+        let message = '<div class="mb-8">' + opt.intro + '</div>' +
+            '<div class="precheck-list">' + rows + '</div>';
+        if (pre.truncated) {
+            message += '<div class="mt-8" style="color:var(--muted)">预检只覆盖了部分表（' +
+                fmt(pre.checkedTables) + '/' + fmt(pre.candidateTables) + ' 张），仍可能有其它冲突。</div>';
+        }
+        message += '<div class="mt-8" style="color:var(--muted)">继续执行会在运行期报唯一键错误并回滚；' +
+            '建议先排除这些表，或清理待升级库中的冲突行。</div>';
+
+        return DBM.confirm({
+            title: opt.title,
+            message: message,
+            tone: 'danger',
+            size: 'modal--wide',
+            confirmText: opt.confirmText,
+            cancelText: opt.cancelText
+        });
+    };
+
     /* -------------------------------------------------------------- job watch */
     /**
      * 轮询任务进度。
