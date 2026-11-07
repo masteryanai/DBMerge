@@ -1217,6 +1217,59 @@
         '以下表的待插入行，其唯一键值在待升级库中已存在（数据比对按主键匹配，无法在比对阶段发现）：': 'Rows to insert in these tables hit existing unique-key values in the target database (the diff matches by primary key, so this cannot be detected during comparison):',
         '继续执行会在运行期报唯一键错误并回滚；建议先排除这些表，或清理副本库中的冲突行。仍然继续吗？': 'Continuing fails at runtime with a unique-key error and rolls back. Exclude these tables or clean the conflicting rows in the copy first. Continue anyway?',
         '仍然继续执行': 'Continue anyway',
+        /* ---- issue #12 结果视图 / 冲突裁决补全 ---- */
+        '定义不同 · 破坏性': 'Definition differs · destructive',
+        '目标库缺失 · 破坏性': 'Missing in target · destructive',
+        '约束表达式：': 'Constraint expression:',
+        '仅时间戳': 'timestamps only',
+        '去合并引导处理': 'Open merge guide',
+        '唯一键冲突：': 'Unique-key conflicts: ',
+        '每页条数': 'Rows per page',
+        '点击查看该行完整字段（回车键亦可）': 'Click to see the full row (Enter also works)',
+        '已裁决': 'Decided',
+        '撤销整组': 'Undo group',
+        '整组·更新': 'Whole group · update',
+        '整组·重映射': 'Whole group · remap',
+        '逐行裁决': 'Decide per row',
+        '整组 · 主键重映射': 'Whole group · remap PK',
+        '全部冲突已裁决；脚本会把对应 INSERT 改写为更新或重映射。': 'All conflicts decided; the script rewrites those INSERTs into updates or remaps.',
+        '冲突行': 'Conflicting rows',
+        '样例键值': 'Sample key values',
+        '行数': 'Rows',
+        '待删除行': 'Rows to delete',
+        '待插入行': 'Rows to insert',
+        '待更新行': 'Rows to update',
+        '准备数据库': 'Prepare database',
+        '唯一键冲突裁决': 'Unique-key conflict decisions',
+        '选择要合并的数据表': 'Tables to merge (data)',
+        '整库单事务': 'Single transaction for whole DB',
+        '有差异': 'has differences',
+        '当前未开启「待删除行」同步，该表只显示删除差异，不会同步任何内容': 'Delete sync is off; this table only shows delete differences and nothing will be synced',
+        '仅生成并保存数据脚本，不执行；可先只保存，稍后再执行。': 'Only generate and save the data script without executing; you can save now and execute later.',
+        '先保存脚本，再在副本上执行；默认整库单事务，任一表失败会回滚本次全部数据。': 'Save the script first, then run it on the copy; whole-DB single transaction by default, any failure rolls back everything.',
+        '回退到「结构合并」': 'Back to schema merge',
+        '忽略状态保存在该次数据比对结果里，可在此查看并移出': 'Ignored state is stored in this comparison result; review and restore it here',
+        '高风险：会删除待升级库中多出的行': 'High risk: deletes rows that only exist in the target DB',
+        '默认开启：任一张表失败会回滚本次全部数据': 'On by default: any failing table rolls back all data in this run',
+        /* ---- issue #12 补充：帮助页 FAQ / 审计动态 / 合并页历史 ---- */
+        'tables=全部': 'tables=all',
+        '检测到唯一键冲突后怎么处理？': 'What should I do with detected unique-key conflicts?',
+        '裁决后提示「除主键/唯一键外没有可更新列」？': 'Why does it say "no updatable columns besides the primary/unique keys" after a decision?',
+        '或': 'or',
+        '整组': 'whole group',
+        '逐行': 'per row',
+        '每次数据比对后工具会自动做一次只读检测（也可手动「重新检测」），把每条唯一索引的冲突行数、样例键值与全部冲突键值写进该次比对结果。 到「合并引导 → 数据合并」的「唯一键冲突裁决」面板：可以': 'After each data comparison the tool runs a read-only detection automatically (you can also click "Re-detect"), recording per unique index the conflicting row count, sample key values and all conflicting keys into that comparison result. Then open "Merge Guide → Data merge" → "Unique-key conflict decisions": you can',
+        '裁决为「按唯一键更新」（保留目标库已有行的主键，只更新其余列）或「主键重映射」（删除目标旧行、按基准主键重新插入，仅无子表外键的表开放）。 未裁决的冲突会阻止执行合并；裁决状态保存在引导里，重新比对后自动套用，并且同时作用于「导出 SQL 脚本」和界面执行。': 'decide "update by unique key" (keep the target row\'s primary key and only update other columns) or "remap primary key" (delete the old target row and re-insert with the baseline primary key; only offered for tables without child foreign keys). Undecided conflicts block execution; decisions are stored in the guide, applied automatically after a re-comparison, and affect both "Export SQL script" and in-app execution.',
+        '该开关默认开启：本次全部表放在一个事务里，任意表失败会回滚本次已同步的全部数据，适合演练 / 小数据量场景；大库会长时间锁表、事务日志变大，生产环境可手动关闭。 关闭后数据同步按表提交：某张表失败只回滚该表，之前成功的表已经提交。导出 SQL 脚本时也会在数据语句外面包一层 BEGIN TRANSACTION / COMMIT。': 'This switch is on by default: all tables of this run share one transaction, and any failure rolls back everything synced in this run — good for rehearsals / small data volumes. Large databases hold locks longer and grow the transaction log, so turn it off in production. When off, data is committed per table: a failing table only rolls back itself, previously successful tables stay committed. Exported SQL scripts also wrap the data statements in BEGIN TRANSACTION / COMMIT.',
+        '说明这张表是纯键映射表（只有主键和唯一键列），「按唯一键更新」没有可写的列，工具按 warning 跳过该行——等效于消费掉这条 INSERT、目标行保持原样，属于预期行为。': 'This table is a pure key-mapping table (only primary/unique key columns), so "update by unique key" has no columns to write and the tool skips the row with a warning — effectively consuming the INSERT and leaving the target row untouched, which is expected.',
+        '结构合并会整体回滚；数据合并默认整库单事务（可关闭，改为按表提交）；默认只同步待插入 / 待更新行。': 'Schema merge rolls back as a whole; data merge uses a single whole-DB transaction by default (can be turned off to commit per table); only rows to insert / update are synced by default.',
+        '主键值': 'Primary key value',
+        '主键列': 'Primary key columns',
+        '行类型': 'Row type',
+        '主键重映射': 'Remap primary key',
+        '按唯一键更新': 'Update by unique key',
+        '未裁决': 'Undecided',
+        '唯一键值': 'Unique key values',
     };
     /* @DICT-END */
 
@@ -1299,6 +1352,49 @@
         , { re: /^…共 ([\d,]+) 处冲突$/, to: '… $1 conflicts in total' }
         , { re: /^预检只覆盖了部分表（(\d+)\/(\d+) 张），仍可能有其它冲突。$/, to: 'Precheck covered only part of the tables ($1/$2); other conflicts may remain.' }
         , { re: /^唯一键预检未完成：(.+?)；继续执行仍可能遇到唯一键冲突。$/, to: 'Unique-key precheck failed: $1; continuing may still hit unique-key conflicts.' }
+        /* ---- issue #12 结果视图 / 冲突裁决动态规则 ---- */
+        , { re: /^(\d[\d,]*) 组 · ([\d,]*) 行$/, to: '$1 groups · $2 rows' }
+        , { re: /^\+(\d[\d,]*) 键$/, to: '+$1 keys' }
+        , { re: /^整组 · 按唯一键更新$/, to: 'Whole group · update by unique key' }
+        , { re: /^已忽略 (\d[\d,]*) 张$/, to: '$1 ignored' }
+        , { re: /^含 (\d[\d,]*) 张有差异$/, to: '$1 with differences' }
+        , { re: /^共 ([\d,]*) 张 · 有差异 (\d[\d,]*) 张（已忽略 (\d[\d,]*) 张，含仅时间戳 (\d[\d,]*) 张）$/, to: '$1 tables · $2 with differences ($3 ignored, $4 timestamps-only)' }
+        , { re: /^已选 (\d[\d,]*) 张表 · 同步类型：(.+)$/, to: '$1 tables selected · sync: $2' }
+        , { re: /^(\d[\d,]*) tables selected · sync: 新增 \/ 更新 \/ 删除$/, to: '$1 tables selected · sync: insert / update / delete' }
+        , { re: /^(\d[\d,]*) tables selected · sync: 新增 \/ 更新$/, to: '$1 tables selected · sync: insert / update' }
+        , { re: /^已选 (\d[\d,]*) 张表参与脚本生成 \/ 同步$/, to: '$1 tables involved in script generation / sync' }
+        , { re: /^已选 (\d[\d,]*) \/ (\d[\d,]*) 张$/, to: '$1 / $2 selected' }
+        , { re: /^共 ([\d,]*) 个对象 · 差异 (\d[\d,]*) 个（已忽略 (\d[\d,]*) 个待升级库多出对象）$/, to: '$1 objects · $2 differences ($3 extra objects in target ignored)' }
+        , { re: /^缺 (\d[\d,]*) · 多 (\d[\d,]*) · 改 (\d[\d,]*)$/, to: 'missing $1 · extra $2 · changed $3' }
+        , { re: /^字段 缺 (\d+)$/, to: 'Fields missing $1' }
+        , { re: /^字段 多 (\d+)$/, to: 'Fields extra $1' }
+        , { re: /^字段 改 (\d+)$/, to: 'Fields changed $1' }
+        , { re: /^索引 缺 (\d+)$/, to: 'Indexes missing $1' }
+        , { re: /^索引 多 (\d+)$/, to: 'Indexes extra $1' }
+        , { re: /^索引 改 (\d+)$/, to: 'Indexes changed $1' }
+        , { re: /^约束 缺 (\d+)$/, to: 'Constraints missing $1' }
+        , { re: /^约束 多 (\d+)$/, to: 'Constraints extra $1' }
+        , { re: /^约束 改 (\d+)$/, to: 'Constraints changed $1' }
+        , { re: /^整表缺失 · 字段 缺 (\d+) · 索引 缺 (\d+) · 约束 缺 (\d+)$/, to: 'Whole table missing · fields $1 · indexes $2 · constraints $3' }
+        , { re: /^整表新增 · 字段 多 (\d+) · 索引 多 (\d+) · 约束 多 (\d+)$/, to: 'Whole table added · fields $1 · indexes $2 · constraints $3' }
+        , { re: /^字段 改 (\d+) · 约束 改 (\d+)$/, to: 'Fields changed $1 · constraints changed $2' }
+        , { re: /^字段 缺 (\d+) · 约束 缺 (\d+)$/, to: 'Fields missing $1 · constraints missing $2' }
+        , { re: /^列: ([A-Za-z0-9_]+) 表达式: (.+)$/, to: 'Column: $1 Expression: $2' }
+        , { re: /^正在查看历史比对结果 · (.+) · 差异 (\d[\d,]*) 处（(\d[\d,]*) 张对象）$/, to: 'Viewing comparison history · $1 · $2 differences ($3 objects)' }
+        , { re: /^正在查看历史比对结果 · (.+) · 新增 ([\d,]*) · 更新 ([\d,]*) · 删除 ([\d,]*) · 差异表 (\d[\d,]*) 张$/, to: 'Viewing comparison history · $1 · inserts $2 · updates $3 · deletes $4 · $5 tables differ' }
+        , { re: /^(\d+) 张表 \/ ([\d,]*) 行待插入数据的唯一键在待升级库中已存在。本页只读、不会自动改写；请到「合并引导 → 数据合并」里裁决（按唯一键更新或主键重映射），否则执行合并会被阻止。$/, to: '$1 tables / $2 rows to insert hit existing unique keys in the target. This page is read-only; decide them in "Merge Guide → Data merge" (update by unique key or remap PK), otherwise the merge is blocked.' }
+        , { re: /^已按默认策略忽略 (\d[\d,]*) 张「仅创建\/修改时间不同」的表（可在「已忽略」里移出）$/, to: '$1 tables whose only difference is create/modify timestamps were ignored by default (restore them in "Ignored").' }
+        , { re: /^(\d+)-(\d+) \/ 共 (\d[\d,]*) 行$/, to: '$1–$2 / $3 rows' }
+        , { re: /^只有创建\/修改时间列不同：(.+)$/, to: 'Only create/modify timestamp columns differ: $1' }
+        /* ---- issue #12 补充：审计动态 / 合并页历史 ---- */
+        , { re: /^job=(\w+) tables=全部$/, to: 'job=$1 tables=all' }
+        , { re: /^回退到=([A-Z]+) 原阶段=([A-Z]+)$/, to: 'Reverted to=$1 from=$2' }
+        , { re: /^(.+) · (\d[\d,]*) 张表 \/ ([\d,]*) 行$/, to: '$1 · $2 tables / $3 rows' }
+        /* ---- issue #12 补充：数据行明细 / 逐行裁决弹窗 ---- */
+        , { re: /^(.+) · 行明细$/, to: '$1 · row details' }
+        , { re: /^待(插入|更新|删除)行完整字段（(\d+)）$/, to: function (all, kind, count) { var k = { '插入': 'insert', '更新': 'update', '删除': 'delete' }[kind] || kind; return 'All fields of ' + k + ' rows (' + count + ')'; } }
+        , { re: /^(.+) · 冲突 (\d[\d,]*) 行；单键裁决优先于整组裁决。$/, to: '$1 · $2 conflicting rows; per-key decisions take precedence over group decisions.' }
+        , { re: /^逐行裁决 · (.+)$/, to: 'Decide per row · $1' }
     ];
 
     function translateDynamic(key) {
