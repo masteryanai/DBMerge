@@ -1503,14 +1503,18 @@
             + '  </div>'
             + '  <div id="gDataResult"></div>'
             + '</div>'
-            + '<div id="gConflictPanel" class="guide-panel hidden" style="margin-top:10px">'
-            + '  <div class="guide-tabs"><span class="guide-tabs__title">唯一键冲突裁决</span>'
+            + '<div id="gConflictPanel" class="guide-panel gconf hidden" style="margin-top:10px">'
+            + '  <div class="gconf-head">'
+            + '    <span class="gconf-title">唯一键冲突裁决</span>'
             + '    <span class="badge badge--warn" id="gConflictBadge"></span>'
-            + '    <span class="muted fs-12" id="gConflictHint" style="margin-left:auto"></span></div>'
-            + '  <div class="guide-tables" style="max-height:260px"><table><thead><tr>'
-            + '    <th>表</th><th>唯一索引</th><th style="width:90px">冲突行</th><th>样例键值</th><th style="width:150px">状态</th><th style="width:210px">操作</th>'
+            + '  </div>'
+            + '  <div class="gconf-hint" id="gConflictHint"></div>'
+            + '  <div class="gconf-tablewrap"><table class="gconf-table"><colgroup>'
+            + '    <col style="width:19%"><col style="width:22%"><col style="width:8%"><col style="width:25%"><col style="width:14%"><col style="width:12%">'
+            + '  </colgroup><thead><tr>'
+            + '    <th>表</th><th>唯一索引</th><th class="num">冲突行</th><th>样例键值</th><th>状态</th><th>操作</th>'
             + '  </tr></thead><tbody id="gConflictBody"></tbody></table></div>'
-            + '  <div id="gConflictStale" class="fs-12 muted" style="margin-top:6px"></div>'
+            + '  <div id="gConflictStale" class="gconf-stale"></div>'
             + '</div>'
             + '<div class="guide-actions guide-actions--next">'
             + '  <button type="button" class="btn btn--primary" id="gBtnToDone">下一步：导出脚本 <i class="bi bi-arrow-right"></i></button>'
@@ -1625,8 +1629,10 @@
             return;
         }
         const undecided = summary.undecidedGroups || 0;
-        $('gConflictBadge').textContent = groups.length + ' 组 · '
+        const badge = $('gConflictBadge');
+        badge.textContent = groups.length + ' 组 · '
             + (summary.conflictRows || 0).toLocaleString('zh-CN') + ' 行';
+        badge.className = 'badge ' + (undecided > 0 ? 'badge--warn' : 'badge--success');
         $('gConflictHint').textContent = undecided > 0
             ? ('还有 ' + undecided + ' 组未裁决，执行合并会被阻止；可整组或逐行裁决。')
             : '全部冲突已裁决；脚本会把对应 INSERT 改写为更新或重映射。';
@@ -1649,21 +1655,22 @@
             + (group.remainingUndecidedRows > 0
                 ? '<span class="gconf-key gconf-key--more">另 ' + group.remainingUndecidedRows + ' 行未取样</span>'
                 : '');
+        const modeLabel = esc(CONFLICT_MODE_LABEL[group.batchMode] || group.batchMode || '');
         const status = group.decided
             ? '<span class="badge badge--success">已裁决</span>'
-                + (group.batchMode ? ' <span class="fs-12 muted">整组 · ' + esc(CONFLICT_MODE_LABEL[group.batchMode] || group.batchMode) + '</span>' : '')
+                + (group.batchMode ? '<span class="gconf-sub" title="整组 · ' + modeLabel + '">整组 · ' + modeLabel + '</span>' : '')
             : '<span class="badge badge--warn">未裁决</span>'
-                + ' <span class="fs-12 muted">' + (group.undecidedKeys || []).length + ' / ' + keys.length + ' 键</span>';
+                + '<span class="gconf-sub">' + (group.undecidedKeys || []).length + ' / ' + keys.length + ' 键</span>';
         return '<tr data-table="' + esc(group.table) + '" data-index="' + esc(group.indexName) + '">'
             + '<td class="mono">' + esc(group.table) + '</td>'
-            + '<td><span class="mono fs-12">' + esc(group.indexName) + '</span><br><span class="fs-12 muted">'
-            + esc((group.columns || []).join(', ')) + '</span></td>'
-            + '<td>' + (group.conflictRows || 0).toLocaleString('zh-CN') + '</td>'
+            + '<td class="gconf-index"><span class="mono">' + esc(group.indexName) + '</span>'
+            + '<span class="gconf-cols">' + esc((group.columns || []).join(', ')) + '</span></td>'
+            + '<td class="num">' + (group.conflictRows || 0).toLocaleString('zh-CN') + '</td>'
             + '<td><div class="gconf-keys">' + keyHtml + '</div></td>'
-            + '<td>' + status + '</td>'
+            + '<td><div class="gconf-status">' + status + '</div></td>'
             + '<td><div class="gconf-actions">'
-            + '<button type="button" class="btn btn--xs" data-conflict-mode="UPDATE_BY_UK" data-batch="1">整组·更新</button>'
-            + '<button type="button" class="btn btn--xs" data-conflict-mode="REMAP_PK" data-batch="1">整组·重映射</button>'
+            + '<button type="button" class="btn btn--xs" data-conflict-mode="UPDATE_BY_UK" data-batch="1">整组更新</button>'
+            + '<button type="button" class="btn btn--xs" data-conflict-mode="REMAP_PK" data-batch="1">整组重映射</button>'
             + (keys.length ? '<button type="button" class="btn btn--xs btn--ghost" data-conflict-keys="1">逐行裁决</button>' : '')
             + (group.batchMode ? '<button type="button" class="btn btn--xs btn--ghost" data-conflict-clear="1">撤销整组</button>' : '')
             + '</div></td>'

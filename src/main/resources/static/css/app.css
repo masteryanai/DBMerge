@@ -5507,16 +5507,34 @@ a.btn--ghost, a.btn--ghost:visited { color: var(--text); }
 .precheck-list__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .precheck-list__key { margin-top: 3px; font-size: 11.5px; color: var(--text-3); overflow-wrap: anywhere; }
 
-/* 唯一键冲突裁决面板（#10） */
-#gConflictPanel .gconf-keys{display:flex;flex-wrap:wrap;gap:4px;max-width:560px}
-.gconf-key{display:inline-flex;align-items:center;gap:2px;padding:1px 4px;border:1px solid var(--border);border-radius:4px;background:var(--surface-2);font-size:11px;max-width:100%}
-.gconf-keyvalue{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:bottom}
-.gconf-mode{color:var(--ok-600);font-size:11px;white-space:nowrap}
-.gconf-act,.gconf-x{border:0;background:transparent;color:var(--brand-600);cursor:pointer;font-size:11px;padding:0 1px;line-height:1.2}
-.gconf-x{color:var(--muted)}
-.gconf-x:hover{color:var(--danger-600)}
-.gconf-key--more{color:var(--muted);background:transparent;border-style:dashed}
-.gconf-actions{display:flex;flex-wrap:wrap;gap:4px}
+/* 唯一键冲突裁决面板（#10 引入，#13 排版优化） */
+.gconf{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.gconf-head{display:flex;align-items:center;gap:8px;padding:10px 14px 8px}
+.gconf-title{font-size:13px;font-weight:600;letter-spacing:.01em}
+.gconf-head .badge{font-weight:500}
+.gconf-hint{padding:0 14px 8px;font-size:12px;color:var(--text-3,#64748b);line-height:1.5}
+.gconf-tablewrap{flex:1;min-height:0;overflow:auto;border-top:1px solid var(--border)}
+.gconf-table{table-layout:fixed;width:100%;font-size:12px}
+.gconf-table thead th{position:sticky;top:0;z-index:1;background:var(--surface-2);padding:8px 10px;font-size:11px;font-weight:600;color:var(--text-3,#64748b);letter-spacing:.02em;text-align:left;white-space:nowrap}
+.gconf-table thead th.num{text-align:right}
+.gconf-table tbody td{padding:9px 10px;vertical-align:top;line-height:1.5}
+.gconf-table tbody tr:hover{background:var(--surface-2)}
+.gconf-table tbody tr+tr td{border-top:1px solid var(--border)}
+.gconf-table td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.gconf-table td:first-child{font-size:11.5px;overflow-wrap:anywhere}
+.gconf-index .mono{display:block;font-size:11.5px;overflow-wrap:anywhere}
+.gconf-cols{display:block;margin-top:2px;font-size:11px;color:var(--text-3,#64748b);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gconf-keys{display:flex;flex-wrap:wrap;gap:4px;max-height:42px;overflow:hidden}
+.gconf-key{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:1px 5px;border:1px solid var(--border);border-radius:4px;background:var(--surface-2);font-size:11px;line-height:16px}
+.gconf-keyvalue{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:bottom}
+.gconf-mode{padding:0 4px;border-radius:3px;background:var(--ok-50);color:var(--ok-600);font-size:10px;white-space:nowrap}
+.gconf-key--more{color:var(--text-3,#64748b);background:transparent;border-style:dashed}
+.gconf-status{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.gconf-sub{font-size:11px;color:var(--text-3,#64748b);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gconf-actions{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.gconf-actions .btn{height:24px;padding:0 6px;font-size:11px;justify-content:center;white-space:nowrap}
+.gconf-stale{padding:8px 14px 10px;font-size:12px;color:var(--text-3,#64748b)}
+.gconf-stale:empty{display:none}
 /* 数据步骤出现唯一键冲突裁决面板时：允许页面滚动，避免面板被一屏工作区裁切 */
 body.embed-mode:has(#gConflictPanel:not(.hidden)) { height: auto; overflow: auto; }
 body.embed-mode:has(#gConflictPanel:not(.hidden)) .content,
