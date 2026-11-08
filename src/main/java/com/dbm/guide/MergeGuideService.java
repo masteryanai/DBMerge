@@ -444,10 +444,16 @@ public class MergeGuideService {
             return skipped;
         }
         UniqueKeyPrecheckService.Report report = precheckService.precheck(ctx.target(), ctx.diff(), selection);
+        // 已人工裁决的唯一键冲突不再按「未处理冲突」列出（issue #14）：
+        // 弹窗需要区分「已按裁决执行」与「仍未裁决」，否则会误导用户以为冲突没生效。
+        Map<String, Object> result = UniqueKeyPrecheckResponse.toGuideMap(report, guide.getConflictDecisions());
         audit.info("GUIDE_PRECHECK", guide.getId(), "diff=" + ctx.diff().getId()
                 + " 候选=" + report.candidateTables() + " 已查=" + report.checkedTables()
-                + " 冲突行=" + report.conflictRows() + (report.truncated() ? " truncated" : ""));
-        return UniqueKeyPrecheckResponse.toMap(report, false);
+                + " 冲突行=" + report.conflictRows()
+                + " 已裁决行=" + result.get("decidedRows")
+                + " 剩余行=" + result.get("remainingRows")
+                + (report.truncated() ? " truncated" : ""));
+        return result;
     }
 
     /** 合并引导里「待升级库 + 数据比对结果」的解析结果，供预检与执行共用。 */

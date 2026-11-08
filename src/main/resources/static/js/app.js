@@ -314,13 +314,31 @@
             title: '检测到唯一键冲突',
             intro: '以下表的待插入行，其唯一键值在待升级库中已存在（数据比对按主键匹配，无法在比对阶段发现）：',
             confirmText: '仍然继续',
-            cancelText: '取消'
+            cancelText: '取消',
+            decidedTitle: '唯一键冲突已按裁决处理',
+            decidedIntro: '全部唯一键冲突都已人工裁决，执行时将按裁决处理：'
         }, options || {});
         const pre = opt.pre || {};
         const conflicts = pre.conflicts || [];
-        if (!conflicts.length) return Promise.resolve(true);
+        const decidedRows = Number(pre.decidedRows || 0);
+        const decidedGroups = Number(pre.decidedGroups || 0);
+        if (!conflicts.length && decidedRows <= 0) return Promise.resolve(true);
 
         function fmt(n) { return Number(n || 0).toLocaleString('en-US'); }
+        function modeSummary() {
+            const byMode = pre.decidedRowsByMode || {};
+            const parts = [];
+            if (byMode.UPDATE_BY_UK) parts.push('按唯一键更新 ' + fmt(byMode.UPDATE_BY_UK) + ' 行');
+            if (byMode.REMAP_PK) parts.push('主键重映射 ' + fmt(byMode.REMAP_PK) + ' 行');
+            return parts.join('、');
+        }
+        const decidedNote = decidedRows > 0
+            ? '<div class="mb-8"><span class="badge badge--success">已裁决</span> ' +
+                fmt(decidedGroups) + ' 组 / ' + fmt(decidedRows) + ' 行冲突' +
+                (modeSummary() ? '（' + modeSummary() + '）' : '') +
+                '，执行时将按裁决处理。</div>'
+            : '';
+
         const max = 6;
         let rows = conflicts.slice(0, max).map(function (item) {
             return '<div class="precheck-list__row">' +
@@ -337,14 +355,28 @@
                 ' 处冲突，仅列出前 ' + max + ' 处</div>';
         }
 
-        let message = '<div class="mb-8">' + opt.intro + '</div>' +
+        if (!conflicts.length) {
+            let info = decidedNote;
+            info += '<div class="mt-8" style="color:var(--muted)">若待升级库在你裁决之后又被写入，' +
+                '执行仍可能报唯一键错误并回滚该表；建议执行后复查。</div>';
+            return DBM.confirm({
+                title: opt.decidedTitle,
+                message: info,
+                tone: 'info',
+                size: 'modal--wide',
+                confirmText: opt.confirmText === '仍然继续' ? '继续执行' : opt.confirmText,
+                cancelText: opt.cancelText
+            });
+        }
+
+        let message = decidedNote + '<div class="mb-8">' + opt.intro + '</div>' +
             '<div class="precheck-list">' + rows + '</div>';
         if (pre.truncated) {
             message += '<div class="mt-8" style="color:var(--muted)">预检只覆盖了部分表（' +
                 fmt(pre.checkedTables) + '/' + fmt(pre.candidateTables) + ' 张），仍可能有其它冲突。</div>';
         }
-        message += '<div class="mt-8" style="color:var(--muted)">继续执行会在运行期报唯一键错误并回滚；' +
-            '建议先排除这些表，或清理待升级库中的冲突行。</div>';
+        message += '<div class="mt-8" style="color:var(--muted)">以上仍未裁决的冲突会在运行期报唯一键错误并回滚；' +
+            '建议先排除这些表、清理冲突行，或到「唯一键冲突裁决」面板处理后再执行。</div>';
 
         return DBM.confirm({
             title: opt.title,

@@ -2132,7 +2132,9 @@
         DBM.post('/api/guide/' + encodeURIComponent(state.guide.id) + '/precheck-data', body)
             .then((pre) => {
                 setBusy(preBtn, false);
-                if (!pre || !pre.conflicts || !pre.conflicts.length) {
+                const remaining = (pre && pre.conflicts) ? pre.conflicts.length : 0;
+                const decidedRows = (pre && Number(pre.decidedRows || 0)) || 0;
+                if (!pre || (!remaining && !decidedRows)) {
                     if (pre && pre.truncated) {
                         DBM.toast('唯一键预检只覆盖了部分表（' + num(pre.checkedTables) + '/' + num(pre.candidateTables) + ' 张），仍可能有冲突。', 'warn', 8000);
                     }
@@ -2141,11 +2143,13 @@
                 }
                 DBM.precheckConflict({
                     pre: pre,
-                    confirmText: '仍然继续执行',
+                    confirmText: remaining ? '仍然继续执行' : '继续执行',
                     intro: '以下表的待插入行，其唯一键值在待升级库中已存在（数据比对按主键匹配，无法在比对阶段发现）：'
                 }).then((ok) => {
                     if (ok) {
-                        body.ignoreUniqueConflicts = true;
+                        if (remaining) {
+                            body.ignoreUniqueConflicts = true;
+                        }
                         postData(body, true);
                     }
                 });
