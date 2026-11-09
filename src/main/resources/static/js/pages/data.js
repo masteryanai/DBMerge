@@ -264,17 +264,40 @@
             DBM.toast('单表最大行数必须是正整数', 'warn');
             return;
         }
+        let picked = Array.from(state.picked);
+        if (picked.length) {
+            // 选表时自动带入外键父表，避免合并阶段父行缺失导致 FK 冲突
+            const busyBtn = $('btnStart');
+            DBM.setBusy(busyBtn, true, '展开父表');
+            try {
+                const expanded = await DBM.post('/api/data/expand-scope', {
+                    profileId: newId,
+                    tableKeys: picked
+                });
+                if (expanded.supported && expanded.added && expanded.added.length) {
+                    state.picked = new Set(expanded.tableKeys);
+                    picked = expanded.tableKeys.slice();
+                    renderTablePicker();
+                    DBM.toast('已自动带入 ' + expanded.added.length + ' 张外键父表：'
+                        + expanded.added.join('、'), 'info', 9000);
+                }
+            } catch (e) {
+                DBM.toast('父表自动展开失败，按原选择继续：' + (e && e.message ? e.message : e), 'warn', 8000);
+            } finally {
+                DBM.setBusy(busyBtn, false);
+            }
+        }
         const body = {
             oldProfileId: oldId,
             newProfileId: newId,
-            tableKeys: state.picked.size ? Array.from(state.picked) : [],
+            tableKeys: picked,
             ignoreTimestampOnly: $('optIgnoreTimestamp') ? $('optIgnoreTimestamp').checked : true
         };
         const btn = $('btnStart');
         DBM.setBusy(btn, true, '提交中');
         try {
             const res = await DBM.post('/api/data/diff', body);
-            const scope = state.picked.size ? ('已选 ' + state.picked.size + ' 张表') : '两边同名的全部表';
+            const scope = picked.length ? ('已选 ' + picked.length + ' 张表') : '两边同名的全部表';
             DBM.toast('比对任务已提交（' + scope + '），正在逐表比对…', 'info', 6000);
             bindJobPanel(res.jobId, {
                 onDone: async (job) => {

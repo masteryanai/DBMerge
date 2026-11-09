@@ -22,6 +22,7 @@ import com.dbm.ddl.DataSelection;
 import com.dbm.diff.DataDiffer;
 import com.dbm.diff.DataDiffLegacyGuard;
 import com.dbm.diff.DataRowStore;
+import com.dbm.diff.ParentTableClosureService;
 import com.dbm.domain.ColumnValueChange;
 import com.dbm.domain.DataDiff;
 import com.dbm.domain.DbType;
@@ -74,6 +75,7 @@ public class DataController {
     private final AuditService audit;
     private final JobManager jobs;
     private final ScriptLibrary scripts;
+    private final ParentTableClosureService parentClosure;
 
     public DataController(ProfileRepository profiles,
                           SchemaCaptureService captureService,
@@ -88,7 +90,8 @@ public class DataController {
                           ConfirmationTokenService tokens,
                           AuditService audit,
                           JobManager jobs,
-                          ScriptLibrary scripts) {
+                          ScriptLibrary scripts,
+                          ParentTableClosureService parentClosure) {
         this.profiles = profiles;
         this.captureService = captureService;
         this.differ = differ;
@@ -103,6 +106,7 @@ public class DataController {
         this.audit = audit;
         this.jobs = jobs;
         this.scripts = scripts;
+        this.parentClosure = parentClosure;
     }
 
     // ------------------------------------------------------------------ 页面
@@ -181,6 +185,27 @@ public class DataController {
         return result;
     }
 
+    // ----------------------------------------------------------- 选表父表闭包
+
+    /**
+     * 计算「选表范围的父表闭包」：前端勾选子表后调用，把外键父表自动补入范围，
+     * 避免合并时父表未同步导致 FK 冲突。
+     */
+    @PostMapping("/api/data/expand-scope")
+    @ResponseBody
+    public Map<String, Object> expandScope(@RequestBody Map<String, Object> body) {
+        Profile profile = profiles.findRequired(require(body, "profileId"));
+        List<String> tableKeys = WebSupport.strList(body, "tableKeys");
+        ParentTableClosureService.Result expanded = parentClosure.expand(profile,
+                tableKeys == null ? List.of() : tableKeys);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ok", true);
+        result.put("supported", expanded.supported());
+        result.put("tableKeys", expanded.tableKeys());
+        result.put("added", expanded.added());
+        return result;
+    }
+
     // -------------------------------------------------------------- 发起比对
 
     @PostMapping("/api/data/diff")
@@ -191,8 +216,11 @@ public class DataController {
         if (oldProfile.getId().equals(newProfile.getId())) {
             throw new IllegalArgumentException("旧库与新库不能是同一个连接配置。");
         }
-        List<String> tableKeys = WebSupport.strList(body, "tableKeys");
-        List<String> keys = (tableKeys == null || tableKeys.isEmpty()) ? null : tableKeys;
+        List<String> requestedKeys = WebSupport.strList(body, "tableKeys");
+        ParentTableClosureService.Result closure = (requestedKeys == null || requestedKeys.isEmpty())
+                ? null : parentClosure.expand(newProfile, requestedKeys);
+        final List<String> keys = closure == null ? null : closure.tableKeys();
+        final List<String> addedParents = closure == null ? List.of() : closure.added();
         // 默认策略：仅创建/修改时间不同的表不参与合并，直接标记为忽略（可在「已忽略」里移出）
         boolean ignoreTimestampOnly = WebSupport.bool(body, "ignoreTimestampOnly", true);
 
@@ -206,6 +234,10 @@ public class DataController {
             diff.setOldProfileName(oldProfile.displayName());
             diff.setNewProfileId(newProfile.getId());
             diff.setNewProfileName(newProfile.displayName());
+            if (!addedParents.isEmpty()) {
+                diff.getWarnings().add("已自动带入 " + addedParents.size()
+                        + " 张外键父表，避免合并时父行缺失：" + String.join("、", addedParents));
+            }
             long timestampOnlyIgnored = 0;
             if (ignoreTimestampOnly) {
                 for (TableDataDiff table : diff.getTables()) {
@@ -232,7 +264,8 @@ public class DataController {
         });
         audit.info("DATA_DIFF_START",
                 oldProfile.displayName() + " → " + newProfile.displayName(),
-                "job=" + job.getId() + " 表=" + (keys == null ? "全部" : String.join(",", keys)));
+                "job=" + job.getId() + " 表=" + (keys == null ? "全部" : String.join(",", keys))
+                        + (addedParents.isEmpty() ? "" : "（自动带入父表 " + addedParents.size() + " 张）"));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("ok", true);
