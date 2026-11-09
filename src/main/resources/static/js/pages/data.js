@@ -65,6 +65,48 @@
         return '<span class="badge ' + cls + '">' + esc(label) + '</span>';
     }
 
+    /* ------------------------------------- 匹配方式标签（业务唯一键 / 主键） */
+    const MATCH_HINT_TEXT = '张表无可用业务唯一键，按主键匹配；若副本主键被重排可能误判。重新比对可消除。';
+
+    /** 表名后的匹配方式标签；旧结果没有 matchMode 时返回空串，不显示。 */
+    function matchBadge(t) {
+        const mode = t && t.matchMode;
+        if (mode === 'BUSINESS_KEY') {
+            const cols = (t.matchColumns || []).filter(Boolean);
+            const name = t.matchIndex ? String(t.matchIndex) : (cols.join(', ') || '业务唯一键');
+            const title = cols.length
+                ? '按唯一键 ' + cols.join(', ') + ' 配对'
+                : '按唯一索引 ' + name + ' 配对';
+            return '<span class="match-badge match-badge--uk" title="' + esc(title) + '">' +
+                '匹配：' + esc(name) + '</span>';
+        }
+        if (mode === 'PRIMARY_KEY') {
+            return '<span class="match-badge match-badge--pk" title="无可用业务唯一键，IDENTITY 主键重排可能误判">' +
+                '匹配：主键</span>';
+        }
+        return '';
+    }
+
+    /** 存在按主键匹配的表时，在差异清单上方挂一条 amber 提示（无则隐藏）。 */
+    function renderMatchHint() {
+        const list = $('diffList');
+        if (!list) return;
+        const n = state.tables.filter(t => t && t.matchMode === 'PRIMARY_KEY').length;
+        let el = $('matchHint');
+        if (!n) {
+            if (el) el.classList.add('hidden');
+            return;
+        }
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'matchHint';
+            el.className = 'match-hint';
+            list.parentNode.insertBefore(el, list);
+        }
+        el.textContent = num(n) + ' ' + MATCH_HINT_TEXT;
+        el.classList.remove('hidden');
+    }
+
     /* --------------------------------------------------------------- 连接下拉 */
     function fillProfiles() {
         const selOld = $('oldProfile');
@@ -357,6 +399,7 @@
         const list = $('diffList');
         const rows = visibleTables();
         state.currentRows = rows;
+        renderMatchHint();
         const sig = [state.filter, state.search, state.pageSize].join('\u0001');
         if (state.listSig !== sig) { state.listSig = sig; state.page = 1; }
         const changed = state.tables.filter(t => t.hasDiff).length;
@@ -422,7 +465,9 @@
                 '<input type="checkbox" class="checkbox diff-check" data-key="' + esc(t.key) + '"' +
                 (checked ? ' checked' : '') + ((t.hasKey && (!t.ignored || ignoring)) ? '' : ' disabled') + '>' +
                 '<div style="min-width:0;flex:1 1 auto">' +
-                '<div class="obj-row__name ellipsis">' + esc(t.key) + '</div>' +
+                '<div class="obj-row__name ellipsis" style="display:flex;align-items:center;gap:6px">' +
+                '<span class="ellipsis" style="min-width:0">' + esc(t.key) + '</span>' +
+                matchBadge(t) + '</div>' +
                 '<div class="obj-row__meta ellipsis" style="display:flex;gap:4px;align-items:center">' +
                 metaParts.join('') + '</div></div>' +
                 '<div class="flex-row gap-4">' + badges.join('') + '</div>' +

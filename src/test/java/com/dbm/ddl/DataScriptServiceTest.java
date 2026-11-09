@@ -287,4 +287,91 @@ class DataScriptServiceTest {
         assertEquals("scc", script.getSourceDatabase());
         assertNotNull(script.renderScript());
     }
+
+    @Test
+    void updateShouldLocateTargetRowByTargetKey() {
+        RowDiff row = RowDiff.builder().change(RowChangeType.UPDATE)
+                .keyColumns(List.of("CODE")).keyValues(List.of("A"))
+                .targetKeyColumns(List.of("ID")).targetKeyValues(List.of("10"))
+                .oldRow(row("ID", "1", "CODE", "A", "NAME", "旧库期望值"))
+                .newRow(row("ID", "10", "CODE", "A", "NAME", "新库现值"))
+                .changes(List.of(ColumnValueChange.builder().column("NAME")
+                        .oldValue("新库现值").newValue("旧库期望值").truncated(false).build()))
+                .selected(true).build();
+
+        SqlScript script = service.buildScript(dataDiff(businessKeyTableDiff(List.of(row), 0, 1, 0)),
+                new DataSelection(), DbType.SQLSERVER, "scc_2", "scc");
+        List<String> sqls = sqls(script);
+
+        assertEquals(1, sqls.size(), "应只生成一条 UPDATE：" + sqls);
+        assertTrue(sqls.get(0).endsWith("WHERE [ID] = '10'"),
+                "UPDATE 必须用目标库主键定位（匹配键 CODE 不参与 WHERE）：" + sqls.get(0));
+        assertFalse(sqls.get(0).contains("[CODE]"), "WHERE 不应包含业务匹配键：" + sqls.get(0));
+    }
+
+    @Test
+    void deleteShouldLocateTargetRowByTargetKey() {
+        RowDiff row = RowDiff.builder().change(RowChangeType.DELETE)
+                .keyColumns(List.of("CODE")).keyValues(List.of("B"))
+                .targetKeyColumns(List.of("ID")).targetKeyValues(List.of("20"))
+                .newRow(row("ID", "20", "CODE", "B"))
+                .selected(true).build();
+
+        DataSelection selection = new DataSelection();
+        selection.setIncludeDeletes(true);
+        SqlScript script = service.buildScript(dataDiff(businessKeyTableDiff(List.of(row), 0, 0, 1)),
+                selection, DbType.SQLSERVER, "scc_2", "scc");
+        List<String> sqls = sqls(script);
+
+        assertEquals(1, sqls.size(), "应生成一条 DELETE：" + sqls);
+        assertTrue(sqls.get(0).startsWith("DELETE FROM [dbo].[T_ROWS] WHERE [ID] = '20'"),
+                "DELETE 必须用目标库主键定位：" + sqls.get(0));
+    }
+
+    @Test
+    void identityInsertShouldExcludePrimaryKeyColumns() {
+        TableDataDiff table = TableDataDiff.builder().schema("dbo").name("T_ROWS").tableType("TABLE")
+                .keyColumns(List.of("ID")).keySource("PRIMARY KEY").hasKey(true)
+                .matchMode("PRIMARY_KEY").matchColumns(List.of("ID"))
+                .primaryKeyColumns(List.of("ID")).identityPk(true)
+                .inserted(1).updated(0).deleted(0)
+                .previewRows(new ArrayList<>(List.of(insertRow()))).selected(true).build();
+
+        SqlScript script = service.buildScript(dataDiff(table), new DataSelection(), DbType.SQLSERVER, "scc_2", "scc");
+        List<String> sqls = sqls(script);
+
+        assertEquals(1, sqls.size(), "应只生成一条 INSERT：" + sqls);
+        assertFalse(sqls.get(0).contains("[ID]"), "IDENTITY 主键必须由目标库生成，列清单不能包含 [ID]：" + sqls.get(0));
+        assertTrue(sqls.get(0).startsWith("INSERT INTO [dbo].[T_ROWS] ([NAME], [CHINESE], [REMARK], [PHOTO], [CREATED_AT])"),
+                "其余列应保持旧库行顺序：" + sqls.get(0));
+    }
+
+    @Test
+    void sectionShouldMentionMatchKey() {
+        SqlScript business = service.buildScript(dataDiff(businessKeyTableDiff(List.of(updateRow()), 0, 1, 0)),
+                new DataSelection(), DbType.SQLSERVER, "scc_2", "scc");
+        assertTrue(business.getStatements().get(0).getSection().contains("匹配依据：唯一键 UQ_T_ROWS_CODE(CODE)"),
+                "表头注释应写明业务唯一键匹配依据：" + business.getStatements().get(0).getSection());
+
+        TableDataDiff primaryTable = TableDataDiff.builder().schema("dbo").name("T_ROWS").tableType("TABLE")
+                .keyColumns(List.of("ID")).keySource("PRIMARY KEY").hasKey(true)
+                .matchMode("PRIMARY_KEY").matchColumns(List.of("ID"))
+                .primaryKeyColumns(List.of("ID")).identityPk(false)
+                .inserted(0).updated(1).deleted(0)
+                .previewRows(new ArrayList<>(List.of(updateRow()))).selected(true).build();
+        SqlScript primary = service.buildScript(dataDiff(primaryTable),
+                new DataSelection(), DbType.SQLSERVER, "scc_2", "scc");
+        assertTrue(primary.getStatements().get(0).getSection().contains("匹配依据：主键(ID)"),
+                "表头注释应写明主键匹配依据：" + primary.getStatements().get(0).getSection());
+    }
+
+    /** 业务唯一键模式：以 CODE 配对，目标库主键 ID 用于定位。 */
+    private static TableDataDiff businessKeyTableDiff(List<RowDiff> previewRows, int inserted, int updated, int deleted) {
+        return TableDataDiff.builder().schema("dbo").name("T_ROWS").tableType("TABLE")
+                .keyColumns(List.of("CODE")).keySource("UNIQUE KEY").hasKey(true)
+                .matchMode("BUSINESS_KEY").matchIndexName("UQ_T_ROWS_CODE").matchColumns(List.of("CODE"))
+                .primaryKeyColumns(List.of("ID")).identityPk(false)
+                .inserted(inserted).updated(updated).deleted(deleted)
+                .previewRows(new ArrayList<>(previewRows)).selected(true).build();
+    }
 }

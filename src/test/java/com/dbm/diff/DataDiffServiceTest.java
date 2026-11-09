@@ -36,6 +36,8 @@ import com.dbm.domain.ConstraintDef;
 import com.dbm.domain.ConstraintType;
 import com.dbm.domain.DataDiff;
 import com.dbm.domain.DbType;
+import com.dbm.domain.IndexColumn;
+import com.dbm.domain.IndexDef;
 import com.dbm.domain.Profile;
 import com.dbm.domain.Role;
 import com.dbm.domain.RowChangeType;
@@ -488,6 +490,122 @@ class DataDiffServiceTest {
                 "缺少不存在的表告警: " + diff.getWarnings());
     }
 
+    @Test
+    @DisplayName("业务唯一键配对：IDENTITY 主键重排但业务键相同 → 不产生任何差异")
+    void businessKeyPairingIgnoresIdentityPrimaryKeyReordering() throws Exception {
+        TableDef oldTable = tableWithIndexes("T_BIZ",
+                List.of(col("ID", "int", false, true), col("CODE", "varchar(32)", false),
+                        col("V", "varchar(20)", true)),
+                List.of(primaryIndex("PK_T_BIZ", "ID"), uniqueIndex("UQ_T_BIZ_CODE", "CODE")));
+        TableDef newTable = tableWithIndexes("T_BIZ",
+                List.of(col("ID", "int", false, true), col("CODE", "varchar(32)", false),
+                        col("V", "varchar(20)", true)),
+                List.of(primaryIndex("PK_T_BIZ", "ID"), uniqueIndex("UQ_T_BIZ_CODE", "CODE")));
+        stubTables(oldTable, newTable);
+        stubOpen("T_BIZ",
+                cursor(row("1", "A", "x"), row("2", "B", "y")),
+                cursor(row("10", "A", "x"), row("20", "B", "y")));
+
+        DataDiff diff = service.compare(oldProfile, newProfile, List.of("dbo.T_BIZ"), ProgressSink.NOOP);
+        TableDataDiff table = diff.table("dbo.T_BIZ");
+        assertNotNull(table);
+        assertEquals(MatchKeyResolver.MODE_BUSINESS_KEY, table.getMatchMode());
+        assertEquals("UQ_T_BIZ_CODE", table.getMatchIndexName());
+        assertEquals(List.of("CODE"), table.getMatchColumns());
+        assertEquals(List.of("CODE"), table.getKeyColumns(), "keyColumns 展示匹配键（业务键）");
+        assertEquals(List.of("ID"), table.getPrimaryKeyColumns());
+        assertTrue(table.isIdentityPk(), "ID 为 IDENTITY 主键");
+        assertEquals("UNIQUE KEY", table.getKeySource());
+        assertEquals(MatchKeyResolver.MODE_BUSINESS_KEY, diff.getMatchMode());
+        assertEquals(0L, table.getInserted());
+        assertEquals(0L, table.getUpdated(), "IDENTITY 主键重排不应误判为 UPDATE");
+        assertEquals(0L, table.getDeleted());
+        assertEquals(2L, table.getUnchanged());
+        assertEquals(0, table.getPreviewRows().size());
+        assertFalse(diff.hasChanges());
+    }
+
+    @Test
+    @DisplayName("业务唯一键配对：UPDATE 只含差异列，targetKey 指向目标库当前主键")
+    void businessKeyUpdateUsesTargetPrimaryKey() throws Exception {
+        TableDef oldTable = tableWithIndexes("T_BIZ_UPD",
+                List.of(col("ID", "int", false, true), col("CODE", "varchar(32)", false),
+                        col("V", "varchar(20)", true)),
+                List.of(primaryIndex("PK_T_BIZ_UPD", "ID"), uniqueIndex("UQ_T_BIZ_UPD_CODE", "CODE")));
+        TableDef newTable = tableWithIndexes("T_BIZ_UPD",
+                List.of(col("ID", "int", false, true), col("CODE", "varchar(32)", false),
+                        col("V", "varchar(20)", true)),
+                List.of(primaryIndex("PK_T_BIZ_UPD", "ID"), uniqueIndex("UQ_T_BIZ_UPD_CODE", "CODE")));
+        stubTables(oldTable, newTable);
+        stubOpen("T_BIZ_UPD",
+                cursor(row("1", "A", "x")),
+                cursor(row("10", "A", "z")));
+
+        DataDiff diff = service.compare(oldProfile, newProfile, List.of("dbo.T_BIZ_UPD"), ProgressSink.NOOP);
+        TableDataDiff table = diff.table("dbo.T_BIZ_UPD");
+        assertNotNull(table);
+        assertEquals(1L, table.getUpdated());
+        assertEquals(List.of("ID"), table.getPrimaryKeyColumns());
+
+        List<RowDiff> updates = rowStore.read(diff.getId(), "dbo.T_BIZ_UPD", RowChangeType.UPDATE, 0, 10);
+        assertEquals(1, updates.size());
+        RowDiff update = updates.get(0);
+        assertEquals(List.of("CODE"), update.getKeyColumns());
+        assertEquals(List.of("A"), update.getKeyValues());
+        assertEquals(List.of("ID"), update.getTargetKeyColumns(), "UPDATE 用目标库主键定位");
+        assertEquals(List.of("10"), update.getTargetKeyValues());
+        assertEquals(1, update.getChanges().size(), "主键列不参与 UPDATE 值比较");
+        assertEquals("V", update.getChanges().get(0).getColumn());
+        assertEquals("z", update.getChanges().get(0).getOldValue());
+        assertEquals("x", update.getChanges().get(0).getNewValue());
+    }
+
+    @Test
+    @DisplayName("业务唯一键配对：IDENTITY 主键的 INSERT 不写 targetKey")
+    void businessKeyInsertWithIdentityPrimaryKeyHasNoTargetKey() throws Exception {
+        TableDef oldTable = tableWithIndexes("T_BIZ_INS",
+                List.of(col("ID", "int", false, true), col("CODE", "varchar(32)", false),
+                        col("V", "varchar(20)", true)),
+                List.of(primaryIndex("PK_T_BIZ_INS", "ID"), uniqueIndex("UQ_T_BIZ_INS_CODE", "CODE")));
+        TableDef newTable = tableWithIndexes("T_BIZ_INS",
+                List.of(col("ID", "int", false, true), col("CODE", "varchar(32)", false),
+                        col("V", "varchar(20)", true)),
+                List.of(primaryIndex("PK_T_BIZ_INS", "ID"), uniqueIndex("UQ_T_BIZ_INS_CODE", "CODE")));
+        stubTables(oldTable, newTable);
+        stubOpen("T_BIZ_INS", cursor(row("3", "C", "v")), cursor());
+
+        DataDiff diff = service.compare(oldProfile, newProfile, List.of("dbo.T_BIZ_INS"), ProgressSink.NOOP);
+        TableDataDiff table = diff.table("dbo.T_BIZ_INS");
+        assertNotNull(table);
+        assertTrue(table.isIdentityPk());
+        assertEquals(1L, table.getInserted());
+
+        List<RowDiff> inserts = rowStore.read(diff.getId(), "dbo.T_BIZ_INS", RowChangeType.INSERT, 0, 10);
+        assertEquals(1, inserts.size());
+        assertTrue(inserts.get(0).getTargetKeyColumns().isEmpty(), "IDENTITY 主键由目标库生成");
+        assertTrue(inserts.get(0).getTargetKeyValues().isEmpty());
+        assertEquals("v", inserts.get(0).getOldRow().get("V"));
+    }
+
+    @Test
+    @DisplayName("无合格业务唯一索引：回退主键，matchMode=PRIMARY_KEY")
+    void fallsBackToPrimaryKeyMatchMode() throws Exception {
+        TableDef oldTable = table("T_PK_ONLY",
+                List.of(col("PK", "int", false), col("V", "varchar(20)", true)), pkConstraint("T_PK_ONLY", "PK"));
+        TableDef newTable = table("T_PK_ONLY",
+                List.of(col("PK", "int", false), col("V", "varchar(20)", true)), pkConstraint("T_PK_ONLY", "PK"));
+        stubTables(oldTable, newTable);
+        stubOpen("T_PK_ONLY", cursor(row("1", "a")), cursor(row("1", "a")));
+
+        DataDiff diff = service.compare(oldProfile, newProfile, List.of("dbo.T_PK_ONLY"), ProgressSink.NOOP);
+        TableDataDiff table = diff.table("dbo.T_PK_ONLY");
+        assertNotNull(table);
+        assertEquals(MatchKeyResolver.MODE_PRIMARY_KEY, table.getMatchMode());
+        assertNull(table.getMatchIndexName());
+        assertEquals(List.of("PK"), table.getMatchColumns());
+        assertEquals(MatchKeyResolver.MODE_PRIMARY_KEY, diff.getMatchMode());
+    }
+
     // ------------------------------------------------------------------ mock 辅助
 
     private static Profile profile(String name, String db, Role role) {
@@ -525,6 +643,39 @@ class DataDiffServiceTest {
                 .rawType(rawType)
                 .nullable(nullable)
                 .build();
+    }
+
+    private static ColumnDef col(String name, String rawType, boolean nullable, boolean identity) {
+        return ColumnDef.builder()
+                .name(name)
+                .dataType(rawType.startsWith("varchar") ? "VARCHAR" : "INTEGER")
+                .rawType(rawType)
+                .nullable(nullable)
+                .identity(identity)
+                .build();
+    }
+
+    private static TableDef tableWithIndexes(String name, List<ColumnDef> columns, List<IndexDef> indexes,
+                                             ConstraintDef... constraints) {
+        TableDef table = table(name, columns, constraints);
+        table.setIndexes(new ArrayList<>(indexes));
+        return table;
+    }
+
+    private static IndexDef primaryIndex(String name, String... columns) {
+        List<IndexColumn> indexColumns = new ArrayList<>();
+        for (String column : columns) {
+            indexColumns.add(IndexColumn.builder().name(column).build());
+        }
+        return IndexDef.builder().name(name).primary(true).unique(true).columns(indexColumns).build();
+    }
+
+    private static IndexDef uniqueIndex(String name, String... columns) {
+        List<IndexColumn> indexColumns = new ArrayList<>();
+        for (String column : columns) {
+            indexColumns.add(IndexColumn.builder().name(column).build());
+        }
+        return IndexDef.builder().name(name).unique(true).columns(indexColumns).build();
     }
 
     private static ConstraintDef pkConstraint(String table, String name) {

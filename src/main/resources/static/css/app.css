@@ -5549,3 +5549,50 @@ body.embed-mode:has(#gConflictPanel:not(.hidden)) #stepBody > .guide-panel {
     flex: 0 0 auto !important;
     overflow: visible !important;
 }
+
+/* --- 匹配方式标签：业务唯一键（绿）/ 主键（amber） --- */
+.match-badge {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    height: 18px;
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    font-family: var(--font);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: .01em;
+    white-space: nowrap;
+}
+
+.match-badge--uk {
+    border-color: #a7f3d0;
+    background: var(--ok-50);
+    color: var(--ok-600);
+}
+
+.match-badge--pk {
+    border-color: #fde68a;
+    background: var(--warn-50);
+    color: var(--warn-600);
+}
+
+/* --- 无业务唯一键（按主键匹配）提示条 --- */
+.match-hint {
+    margin: 10px 0;
+    padding: 8px 11px;
+    border: 1px solid #f6dfb3;
+    border-left: 3px solid var(--warn-500);
+    border-radius: var(--radius-sm);
+    background: var(--warn-50);
+    color: var(--warn-600);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.card > .match-hint {
+    margin-right: 14px;
+    margin-left: 14px;
+}

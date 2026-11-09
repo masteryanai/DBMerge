@@ -2,6 +2,7 @@ package com.dbm.ddl;
 
 import com.dbm.config.DbMergeProperties;
 import com.dbm.diff.DataRowStore;
+import com.dbm.diff.MatchKeyResolver;
 import com.dbm.domain.ColumnValueChange;
 import com.dbm.domain.ConflictDecision;
 import com.dbm.domain.DataDiff;
@@ -215,14 +216,29 @@ public class DataScriptServiceImpl implements DataScriptService {
     // ---------------------------------------------------------------- 语句生成
 
     private SqlStatement insertStatement(DbType dialect, TableDataDiff table, RowDiff row, List<String> warnings) {
+        return insertStatement(dialect, table, row, warnings, false);
+    }
+
+    /**
+     * @param includeIdentityPrimaryKey 主键重映射（REMAP_PK）在 IDENTITY_INSERT ON 下必须显式写回基准库主键，
+     *                                  此时不能排除主键列；普通 INSERT 由目标库生成主键，应排除。
+     */
+    private SqlStatement insertStatement(DbType dialect, TableDataDiff table, RowDiff row, List<String> warnings,
+                                         boolean includeIdentityPrimaryKey) {
         Map<String, String> values = row.getOldRow();
         if (values == null || values.isEmpty()) {
             warnings.add("表 " + table.displayName() + " 存在缺少行值的插入差异，已跳过");
             return null;
         }
+        // IDENTITY 主键由目标库生成：INSERT 列清单必须排除主键列
+        List<String> generatedColumns = table.isIdentityPk() && !includeIdentityPrimaryKey
+                ? safe(table.getPrimaryKeyColumns()) : List.of();
         List<String> columns = new ArrayList<>();
         List<String> literals = new ArrayList<>();
         for (Map.Entry<String, String> entry : values.entrySet()) {
+            if (containsIgnoreCase(generatedColumns, entry.getKey())) {
+                continue;
+            }
             String literal;
             try {
                 literal = SqlValueRenderer.render(dialect, entry.getValue());
@@ -233,6 +249,11 @@ public class DataScriptServiceImpl implements DataScriptService {
             }
             columns.add(entry.getKey());
             literals.add(literal);
+        }
+        if (columns.isEmpty()) {
+            warnings.add("表 " + table.displayName() + " 行 " + row.keyDisplay()
+                    + " 只有 IDENTITY 主键列，没有可写入的列，已跳过");
+            return null;
         }
         String sql = "INSERT INTO " + DbDialect.qualify(dialect, table.getSchema(), table.getName())
                 + " (" + DdlSupport.quotedColumns(dialect, columns, true) + ")"
@@ -332,10 +353,15 @@ public class DataScriptServiceImpl implements DataScriptService {
             return null;
         }
         List<String> keyColumns = table.getKeyColumns() == null ? List.of() : table.getKeyColumns();
+        // 业务键模式下主键只用于定位：IDENTITY 主键不能被 UPDATE 改写
+        List<String> fixedColumns = new ArrayList<>(keyColumns);
+        if (table.isIdentityPk()) {
+            fixedColumns.addAll(safe(table.getPrimaryKeyColumns()));
+        }
         List<String> sets = new ArrayList<>();
         for (Map.Entry<String, String> entry : values.entrySet()) {
             String column = entry.getKey();
-            if (containsIgnoreCase(keyColumns, column) || containsIgnoreCase(conflict.getColumns(), column)) {
+            if (containsIgnoreCase(fixedColumns, column) || containsIgnoreCase(conflict.getColumns(), column)) {
                 continue;
             }
             String literal;
@@ -411,7 +437,7 @@ public class DataScriptServiceImpl implements DataScriptService {
                 .sql("SET IDENTITY_INSERT " + qualified + " ON")
                 .enabled(true)
                 .build());
-        SqlStatement insert = insertStatement(dialect, table, row, warnings);
+        SqlStatement insert = insertStatement(dialect, table, row, warnings, true);
         if (insert != null) {
             insert.setDescription("唯一键裁决 · 主键重映射：按基准库主键插入：" + row.keyDisplay());
             result.add(insert);
@@ -533,8 +559,14 @@ public class DataScriptServiceImpl implements DataScriptService {
                 .build();
     }
 
-    /** 用主键/唯一键构造 WHERE；DELETE 优先使用新库行值，UPDATE 使用键值（两边一致）。 */
+    /** 用目标库定位键（targetKey）构造 WHERE；没有 targetKey 的手工行回退到匹配键。 */
     private String whereClause(DbType dialect, TableDataDiff table, RowDiff row, List<String> warnings) {
+        List<String> targetColumns = row.getTargetKeyColumns();
+        List<String> targetValues = row.getTargetKeyValues();
+        if (targetColumns != null && !targetColumns.isEmpty()
+                && targetValues != null && targetValues.size() == targetColumns.size()) {
+            return whereClauseFromAlignedValues(dialect, table, targetColumns, targetValues, warnings);
+        }
         List<String> keyColumns = row.getKeyColumns();
         if (keyColumns == null || keyColumns.isEmpty()) {
             keyColumns = table.getKeyColumns();
@@ -560,20 +592,43 @@ public class DataScriptServiceImpl implements DataScriptService {
                     value = row.getKeyValues().get(index);
                 }
             }
-            if (value == null) {
-                // 键值为 NULL 时无法用等值匹配，退化为 IS NULL
-                conditions.add(DbDialect.quote(dialect, keyColumn) + " IS NULL");
-                continue;
-            }
-            try {
-                conditions.add(DbDialect.quote(dialect, keyColumn) + " = " + SqlValueRenderer.render(dialect, value));
-            } catch (RuntimeException ex) {
-                warnings.add("表 " + table.displayName() + " 键列 " + keyColumn
-                        + " 无法安全转义，已跳过该行：" + ex.getMessage());
+            String condition = conditionOf(dialect, table, keyColumn, value, warnings);
+            if (condition == null) {
                 return null;
             }
+            conditions.add(condition);
         }
         return String.join(" AND ", conditions);
+    }
+
+    /** 直接用与列对齐的定位键值拼 WHERE（值来自 DataDiffService 记录的 targetKeyValues）。 */
+    private String whereClauseFromAlignedValues(DbType dialect, TableDataDiff table,
+                                                List<String> keyColumns, List<String> keyValues,
+                                                List<String> warnings) {
+        List<String> conditions = new ArrayList<>(keyColumns.size());
+        for (int i = 0; i < keyColumns.size(); i++) {
+            String condition = conditionOf(dialect, table, keyColumns.get(i), keyValues.get(i), warnings);
+            if (condition == null) {
+                return null;
+            }
+            conditions.add(condition);
+        }
+        return String.join(" AND ", conditions);
+    }
+
+    private String conditionOf(DbType dialect, TableDataDiff table, String column, String value,
+                               List<String> warnings) {
+        if (value == null) {
+            // 键值为 NULL 时无法用等值匹配，退化为 IS NULL
+            return DbDialect.quote(dialect, column) + " IS NULL";
+        }
+        try {
+            return DbDialect.quote(dialect, column) + " = " + SqlValueRenderer.render(dialect, value);
+        } catch (RuntimeException ex) {
+            warnings.add("表 " + table.displayName() + " 键列 " + column
+                    + " 无法安全转义，已跳过该行：" + ex.getMessage());
+            return null;
+        }
     }
 
     // ---------------------------------------------------------------- 行读取
@@ -669,7 +724,18 @@ public class DataScriptServiceImpl implements DataScriptService {
     }
 
     private static String sectionOf(TableDataDiff table) {
-        return "数据表：" + table.displayName();
+        StringBuilder text = new StringBuilder("数据表：").append(table.displayName());
+        List<String> matchColumns = safe(table.getMatchColumns());
+        if (!matchColumns.isEmpty()) {
+            if (MatchKeyResolver.MODE_BUSINESS_KEY.equals(table.getMatchMode())) {
+                text.append("（匹配依据：唯一键 ")
+                        .append(table.getMatchIndexName() == null ? "?" : table.getMatchIndexName())
+                        .append("(").append(String.join(", ", matchColumns)).append(")）");
+            } else {
+                text.append("（匹配依据：主键(").append(String.join(", ", matchColumns)).append(")）");
+            }
+        }
+        return text.toString();
     }
 
     private static String safeName(String value) {

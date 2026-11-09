@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import com.dbm.ddl.DataScriptService;
 import com.dbm.ddl.DataSelection;
 import com.dbm.diff.DataDiffer;
+import com.dbm.diff.DataDiffLegacyGuard;
 import com.dbm.diff.DataRowStore;
 import com.dbm.domain.ColumnValueChange;
 import com.dbm.domain.DataDiff;
@@ -464,6 +465,7 @@ public class DataController {
         Profile target = profiles.findRequired(require(body, "targetProfileId"));
         DataSelection selection = WebSupport.dataSelection(body);
 
+        DataDiffLegacyGuard.requireCurrent(diff);
         DbType dialect = WebSupport.dialect(body, target.getDbType());
         String targetDatabase = guard.resolveDatabaseName(target);
         String sourceDatabase = diff.getOldProfileName() == null ? "旧库" : diff.getOldProfileName();
@@ -505,6 +507,7 @@ public class DataController {
         Profile target = profiles.findRequired(require(body, "targetProfileId"));
         DataSelection selection = WebSupport.dataSelection(body);
 
+        DataDiffLegacyGuard.requireCurrent(diff);
         String database = guard.assertWritable(target, "数据同步");
         RowCounts counts = countRows(diff, selection);
         if (counts.total() == 0) {
@@ -561,6 +564,7 @@ public class DataController {
         DataDiff diff = diffRepository.findRequired(require(body, "diffId"));
         Profile target = profiles.findRequired(require(body, "targetProfileId"));
         DataSelection selection = WebSupport.dataSelection(body);
+        DataDiffLegacyGuard.requireCurrent(diff);
         UniqueKeyPrecheckService.Report report = precheckService.precheck(target, diff, selection);
 
         Map<String, Object> result = UniqueKeyPrecheckResponse.toMap(report, true);
@@ -576,6 +580,7 @@ public class DataController {
         DataDiff diff = diffRepository.findRequired(require(body, "diffId"));
         Profile target = profiles.findRequired(require(body, "targetProfileId"));
         DataSelection selection = WebSupport.dataSelection(body);
+        DataDiffLegacyGuard.requireCurrent(diff);
         RowCounts counts = countRows(diff, selection);
         if (counts.total() == 0) {
             throw new IllegalArgumentException("按当前勾选范围没有需要同步的行变更。");
@@ -702,6 +707,7 @@ public class DataController {
         result.put("totalUpdated", diff.getTotalUpdated());
         result.put("totalDeleted", diff.getTotalDeleted());
         result.put("hasChanges", diff.hasChanges());
+        result.put("matchMode", diff.getMatchMode());
         result.put("ignoredTables", countIgnored(diff));
         result.put("timestampOnlyTables", countTimestampOnly(diff));
         result.put("conflictTables", countConflictTables(diff));
@@ -720,6 +726,10 @@ public class DataController {
         result.put("keyColumns", table.getKeyColumns());
         result.put("keySource", table.getKeySource());
         result.put("hasKey", table.isHasKey());
+        result.put("matchMode", table.getMatchMode());
+        result.put("matchIndex", table.getMatchIndexName());
+        result.put("matchColumns", table.getMatchColumns() == null ? List.of() : table.getMatchColumns());
+        result.put("identityPk", table.isIdentityPk());
         result.put("oldRowCount", table.getOldRowCount());
         result.put("newRowCount", table.getNewRowCount());
         result.put("inserted", table.getInserted());

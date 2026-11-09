@@ -31,6 +31,12 @@ public class DataDiff {
     private long totalUpdated;
     private long totalDeleted;
 
+    /**
+     * 整份比对结果使用的行身份模式（任一表使用业务唯一键即 {@code BUSINESS_KEY}）。
+     * <p>{@code null} 表示旧版按单一主键生成（legacy），数据应用/预检/合并/脚本导出必须拒绝。</p>
+     */
+    private String matchMode;
+
     @Builder.Default
     private List<TableDataDiff> tables = new ArrayList<>();
     @Builder.Default

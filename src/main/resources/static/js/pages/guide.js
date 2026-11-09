@@ -1404,6 +1404,25 @@
         return (diff.tables || []).filter((t) => t.hasDiff);
     }
 
+    /** 表名后的匹配方式标签；旧结果没有 matchMode 时返回空串，不显示。 */
+    function matchBadge(t) {
+        const mode = t && t.matchMode;
+        if (mode === 'BUSINESS_KEY') {
+            const cols = (t.matchColumns || []).filter(Boolean);
+            const name = t.matchIndex ? String(t.matchIndex) : (cols.join(', ') || '业务唯一键');
+            const title = cols.length
+                ? '按唯一键 ' + cols.join(', ') + ' 配对'
+                : '按唯一索引 ' + name + ' 配对';
+            return ' <span class="match-badge match-badge--uk" title="' + esc(title) + '">' +
+                '匹配：唯一键 ' + esc(name) + '</span>';
+        }
+        if (mode === 'PRIMARY_KEY') {
+            return ' <span class="match-badge match-badge--pk" title="无可用业务唯一键，IDENTITY 主键重排可能误判">' +
+                '匹配：主键</span>';
+        }
+        return '';
+    }
+
     function initDataSelection(diff) {
         if (state.dataInitFor === diff.id) return;
         state.dataInitFor = diff.id;
@@ -1450,6 +1469,7 @@
         const guide = state.guide;
         const all = dataTablesOf(diff);
         const ignoredCount = all.filter((t) => t.ignored).length;
+        const pkCount = all.filter((t) => t.matchMode === 'PRIMARY_KEY').length;
 
         $('stepBody').innerHTML =
             '<div class="guide-result">'
@@ -1467,6 +1487,9 @@
             + (guide.dataScriptReady ? ' · <a href="/api/guide/' + esc(guide.id) + '/script/data">下载数据脚本</a>' : '')
             + '  </div>'
             + '</div>'
+            + (pkCount
+                ? '<div class="match-hint">' + num(pkCount) + ' 张表无可用业务唯一键，按主键匹配；若副本主键被重排可能误判。重新比对可消除。</div>'
+                : '')
             + '<div class="guide-panel">'
             + '  <div class="guide-tabs">'
             + '    <span class="guide-tabs__title">选择要合并的数据表</span>'
@@ -1803,7 +1826,7 @@
                 return '<tr data-key="' + esc(t.key) + '"' + (ignored ? ' class="is-dim"' : (skipped ? ' class="is-skip"' : '')) + '>'
                     + '<td style="width:28px"><input type="checkbox" class="js-data-table" data-key="' + esc(t.key) + '"'
                     + (checked ? ' checked' : '') + (skipped ? ' disabled' : '') + '></td>'
-                    + '<td class="mono">' + esc(t.key) + '</td>'
+                    + '<td class="mono">' + esc(t.key) + matchBadge(t) + '</td>'
                     + '<td>' + (t.hasKey ? '主键' : '<span class="badge badge--warn">无主键</span>') + '</td>'
                     + '<td>' + esc(dataDiffParts(t))
                     + (skipped ? ' <span class="badge badge--muted" title="当前未开启「待删除行」同步，该表只显示删除差异，不会同步任何内容">未开启删除同步 · 仅显示</span>' : '')

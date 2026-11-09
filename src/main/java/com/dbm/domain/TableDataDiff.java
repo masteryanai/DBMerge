@@ -30,6 +30,30 @@ public class TableDataDiff {
     private String keySource;
     private boolean hasKey;
 
+    /**
+     * 行身份模式：{@code BUSINESS_KEY}（按合格业务唯一索引配对）或 {@code PRIMARY_KEY}。
+     * <p>{@code null} 表示旧版按单一主键生成的比对结果（legacy），执行入口必须拒绝。</p>
+     */
+    private String matchMode;
+    /** 选中作为行身份的唯一索引名；{@code PRIMARY_KEY} 模式为 {@code null}。 */
+    private String matchIndexName;
+    /**
+     * 实际参与配对/排序的键列（业务唯一键或主键），可能为空（无键表退化为哈希）。
+     */
+    @Builder.Default
+    private List<String> matchColumns = new ArrayList<>();
+    /**
+     * 目标表主键列名，用于生成 UPDATE/DELETE 的 {@code targetKey} 以及 INSERT 时排除
+     * IDENTITY 主键列。可能为空（目标表没有主键）。
+     */
+    @Builder.Default
+    private List<String> primaryKeyColumns = new ArrayList<>();
+    /**
+     * 目标表主键是否为 IDENTITY（自增）主键：主键列非空且全部为 identity 列时为 true。
+     * <p>为 true 时 INSERT 不能写入主键列，主键由目标库生成。</p>
+     */
+    private boolean identityPk;
+
     private long oldRowCount;
     private long newRowCount;
 

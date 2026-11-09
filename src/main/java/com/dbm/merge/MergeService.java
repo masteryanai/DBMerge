@@ -20,6 +20,7 @@ import com.dbm.ddl.DataScriptService;
 import com.dbm.ddl.DataSelection;
 import com.dbm.ddl.SchemaScriptService;
 import com.dbm.ddl.SchemaSelection;
+import com.dbm.diff.DataDiffLegacyGuard;
 import com.dbm.domain.DataDiff;
 import com.dbm.domain.DbType;
 import com.dbm.domain.MergeRun;
@@ -109,6 +110,9 @@ public class MergeService {
         }
         SchemaDiff schemaDiff = schemaDiffId == null ? null : schemaDiffs.findRequired(schemaDiffId);
         DataDiff dataDiff = dataDiffId == null ? null : dataDiffs.findRequired(dataDiffId);
+        if (dataDiff != null) {
+            DataDiffLegacyGuard.requireCurrent(dataDiff);
+        }
 
         String targetProfileId = WebSupport.str(body, "targetProfileId");
         if (targetProfileId == null) {
@@ -198,7 +202,7 @@ public class MergeService {
             steps.add(step);
         }
         if (counts.total() > 0) {
-            StringBuilder desc = new StringBuilder("按主键逐行同步数据：");
+            StringBuilder desc = new StringBuilder("按匹配键逐行同步数据：");
             desc.append("待插入 ").append(counts.inserts).append(" 行");
             if (counts.includeUpdates) {
                 desc.append("、待更新 ").append(counts.updates).append(" 行");
@@ -272,6 +276,9 @@ public class MergeService {
                 : schemaDiffs.findRequired(run.getSchemaDiffId());
         DataDiff dataDiff = run.getDataDiffId() == null ? null
                 : dataDiffs.findRequired(run.getDataDiffId());
+        if (dataDiff != null) {
+            DataDiffLegacyGuard.requireCurrent(dataDiff);
+        }
         SchemaSelection schemaSelection = WebSupport.schemaSelection(
                 run.getSchemaSelection() == null ? Map.of() : run.getSchemaSelection());
         DataSelection dataSelection = WebSupport.dataSelection(
@@ -491,6 +498,9 @@ public class MergeService {
                 : schemaDiffs.findRequired(run.getSchemaDiffId());
         DataDiff dataDiff = run.getDataDiffId() == null ? null
                 : dataDiffs.findRequired(run.getDataDiffId());
+        if (dataDiff != null) {
+            DataDiffLegacyGuard.requireCurrent(dataDiff);
+        }
         SchemaSelection schemaSelection = WebSupport.schemaSelection(
                 run.getSchemaSelection() == null ? Map.of() : run.getSchemaSelection());
         DataSelection dataSelection = WebSupport.dataSelection(
@@ -550,7 +560,7 @@ public class MergeService {
             text.append("-- ============================================================================\n");
             text.append("-- 步骤 ").append(stepNo).append("：数据合并（共 ")
                     .append(dataScript.getStatements().size()).append(" 条语句）\n");
-            text.append("-- 说明：按主键逐行同步；建议放在事务里执行，失败则整批回滚。\n");
+            text.append("-- 说明：按匹配键（业务唯一键或主键）逐行同步；建议放在事务里执行，失败则整批回滚。\n");
             text.append("-- ============================================================================\n");
             if (!fkGuard.disable().isEmpty()) {
                 text.append("\n-- ---- 外键保护：临时禁用（子表与父表都在本次同步范围内，存在外键环）\n");

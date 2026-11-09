@@ -21,6 +21,7 @@ import com.dbm.ddl.DataSelection;
 import com.dbm.ddl.SchemaScriptService;
 import com.dbm.ddl.SchemaSelection;
 import com.dbm.domain.ChangeType;
+import com.dbm.diff.DataDiffLegacyGuard;
 import com.dbm.domain.DataDiff;
 import com.dbm.domain.DbType;
 import com.dbm.domain.MergeGuide;
@@ -471,6 +472,7 @@ public class MergeGuideService {
         DataDiff diff = dataDiffs.findRequired(str(body, "dataDiffId") == null
                 ? require(guide.getDataDiffId(), "还没有数据比对结果，请先完成数据比对。")
                 : str(body, "dataDiffId"));
+        DataDiffLegacyGuard.requireCurrent(diff);
         return new DataContext(diff, requireWritableTarget(guide));
     }
 
@@ -616,6 +618,9 @@ public class MergeGuideService {
     public Map<String, Object> finalizeGuide(String id, Map<String, Object> body) {
         MergeGuide guide = guides.findRequired(id);
         requireConflictsDecided(guide);
+        if (guide.getDataDiffId() != null) {
+            dataDiffs.find(guide.getDataDiffId()).ifPresent(DataDiffLegacyGuard::requireCurrent);
+        }
         String structureText = guides.readScript(id, STRUCTURE_SCRIPT);
         String dataText = guides.readScript(id, DATA_SCRIPT);
 

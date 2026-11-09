@@ -463,7 +463,16 @@ public class DataSyncServiceImpl implements DataSyncService {
                         progress.log("表 " + table.displayName() + " 的插入行缺少行值，已跳过：" + row.keyDisplay());
                         continue;
                     }
-                    ConflictRoute route = conflictRoute(table, values, decisions);
+                    // IDENTITY 主键由目标库生成，INSERT 列清单排除主键列
+                    Map<String, String> insertValues = table.isIdentityPk()
+                            ? withoutColumns(values, table.getPrimaryKeyColumns()) : values;
+                    if (insertValues.isEmpty()) {
+                        progress.log("表 " + table.displayName() + " 的插入行只有 IDENTITY 主键列，已跳过："
+                                + row.keyDisplay());
+                        continue;
+                    }
+                    ConflictRoute route = conflictRoute(table, insertValues, decisions);
+                    boolean preservePrimaryKey = false;
                     if (route != null) {
                         // 先把已积累的批量插入落库，保证裁决行与普通行的执行顺序可预期
                         for (PreparedStatement pendingStatement : cache.values()) {
@@ -472,29 +481,31 @@ public class DataSyncServiceImpl implements DataSyncService {
                         pending = 0;
                         if (route.decision() == null) {
                             throw new IllegalStateException("表 " + table.displayName() + " 存在唯一键冲突行（键 "
-                                    + displayKey(values, route.conflict().getColumns())
+                                    + displayKey(insertValues, route.conflict().getColumns())
                                     + "）尚未裁决，请先在「冲突裁决」里处理后再执行数据合并");
                         }
                         if (ConflictDecision.MODE_UPDATE_BY_UK.equalsIgnoreCase(route.decision().getMode())) {
-                            applied += executeUpdateByUniqueKey(connection, dbType, table, values, route.conflict());
+                            applied += executeUpdateByUniqueKey(connection, dbType, table, insertValues, route.conflict());
                             continue;
                         }
                         if (ConflictDecision.MODE_REMAP_PK.equalsIgnoreCase(route.decision().getMode())) {
-                            executeDeleteByUniqueKey(connection, dbType, table, values, route.conflict());
-                            // 继续走普通 INSERT：保留基准库（期望状态）的主键
+                            executeDeleteByUniqueKey(connection, dbType, table, insertValues, route.conflict());
+                            // 继续走普通 INSERT：IDENTITY_INSERT ON 下必须保留基准库（期望状态）的主键
+                            preservePrimaryKey = true;
                         }
                     }
-                    String columns = String.join(",", values.keySet());
+                    Map<String, String> writeValues = preservePrimaryKey ? values : insertValues;
+                    String columns = String.join(",", writeValues.keySet());
                     PreparedStatement statement = cache.computeIfAbsent("I|" + columns, key -> {
                         try {
-                            return connection.prepareStatement(insertSql(dbType, qualified, values.keySet()));
+                            return connection.prepareStatement(insertSql(dbType, qualified, writeValues.keySet()));
                         } catch (SQLException ex) {
                             throw new IllegalStateException("准备插入语句失败：" + ex.getMessage(), ex);
                         }
                     });
                     try {
                         int index = 1;
-                        for (String value : values.values()) {
+                        for (String value : writeValues.values()) {
                             SyncSupport.bind(statement, index++, value);
                         }
                         statement.addBatch();
@@ -556,7 +567,7 @@ public class DataSyncServiceImpl implements DataSyncService {
                     return flushAll(cache, applied);
                 }
                 List<ColumnValueChange> changes = row.getChanges();
-                List<String> keyColumns = keyColumns(table, row);
+                List<String> keyColumns = targetKeyColumns(table, row);
                 if (changes == null || changes.isEmpty() || keyColumns.isEmpty()) {
                     continue;
                 }
@@ -594,7 +605,7 @@ public class DataSyncServiceImpl implements DataSyncService {
                         SyncSupport.bind(statement, index++, change.getNewValue());
                     }
                     for (String keyColumn : keyColumns) {
-                        SyncSupport.bind(statement, index++, keyValue(row, keyColumn));
+                        SyncSupport.bind(statement, index++, targetKeyValue(row, keyColumn));
                     }
                     statement.addBatch();
                     pending++;
@@ -640,7 +651,7 @@ public class DataSyncServiceImpl implements DataSyncService {
                     progress.log("表 " + table.displayName() + " 达到 maxRowsPerTable 上限，已截断");
                     return flushAll(cache, applied);
                 }
-                List<String> keyColumns = keyColumns(table, row);
+                List<String> keyColumns = targetKeyColumns(table, row);
                 if (keyColumns.isEmpty()) {
                     continue;
                 }
@@ -655,7 +666,7 @@ public class DataSyncServiceImpl implements DataSyncService {
                 try {
                     int index = 1;
                     for (String keyColumn : keyColumns) {
-                        SyncSupport.bind(statement, index++, keyValue(row, keyColumn));
+                        SyncSupport.bind(statement, index++, targetKeyValue(row, keyColumn));
                     }
                     statement.addBatch();
                     pending++;
@@ -764,6 +775,55 @@ public class DataSyncServiceImpl implements DataSyncService {
         return null;
     }
 
+    /** 目标库定位键：优先 targetKeyColumns，手工构造的旧行回退到匹配键。 */
+    private static List<String> targetKeyColumns(TableDataDiff table, RowDiff row) {
+        List<String> target = row.getTargetKeyColumns();
+        if (target != null && !target.isEmpty()) {
+            return target;
+        }
+        return keyColumns(table, row);
+    }
+
+    /** 目标库定位键值：优先 targetKeyValues（与 targetKeyColumns 对齐），再回退匹配键值/两侧行值。 */
+    private static String targetKeyValue(RowDiff row, String keyColumn) {
+        List<String> targetColumns = row.getTargetKeyColumns();
+        List<String> targetValues = row.getTargetKeyValues();
+        if (targetColumns != null && targetValues != null && targetColumns.size() == targetValues.size()) {
+            for (int i = 0; i < targetColumns.size(); i++) {
+                if (targetColumns.get(i) != null && targetColumns.get(i).equalsIgnoreCase(keyColumn)) {
+                    return targetValues.get(i);
+                }
+            }
+        }
+        return keyValue(row, keyColumn);
+    }
+
+    /** 去掉指定列（用于 IDENTITY 主键：插入时由目标库生成，不能出现在列清单里）。 */
+    private static Map<String, String> withoutColumns(Map<String, String> values, List<String> columns) {
+        if (values == null || values.isEmpty() || columns == null || columns.isEmpty()) {
+            return values;
+        }
+        Map<String, String> filtered = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : values.entrySet()) {
+            if (!containsIgnoreCase(columns, entry.getKey())) {
+                filtered.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return filtered;
+    }
+
+    private static boolean containsIgnoreCase(List<String> values, String value) {
+        if (values == null || value == null) {
+            return false;
+        }
+        for (String candidate : values) {
+            if (candidate != null && candidate.equalsIgnoreCase(value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // ------------------------------------------------ UPDATE 唯一键互换
     /** 两行 UPDATE 互换唯一键（例如两行业务编码对调）时的置换对。 */
     record UpdateSwap(RowDiff first, RowDiff second) {
@@ -845,7 +905,7 @@ public class DataSyncServiceImpl implements DataSyncService {
                 }
             }
             if (!moveSet.isEmpty()) {
-                if (keyColumns(table, moveSet.values().iterator().next()).isEmpty()) {
+                if (targetKeyColumns(table, moveSet.values().iterator().next()).isEmpty()) {
                     throw new IllegalStateException("表 " + table.displayName()
                             + " 无法定位互换行的主键/唯一键列，已中止数据合并");
                 }
@@ -853,7 +913,7 @@ public class DataSyncServiceImpl implements DataSyncService {
                     JdbcUtil.execute(connection, "SET IDENTITY_INSERT " + qualified + " ON");
                 }
                 for (RowDiff row : moveSet.values()) {
-                    deleteRowByKey(connection, dbType, table, row, keyColumns(table, row));
+                    deleteRowByKey(connection, dbType, table, row, targetKeyColumns(table, row));
                 }
                 for (RowDiff row : moveSet.values()) {
                     if (row.getChange() == RowChangeType.UPDATE) {
@@ -895,12 +955,20 @@ public class DataSyncServiceImpl implements DataSyncService {
     private List<List<String>> updateUniqueKeyColumns(Connection connection, TableDataDiff table)
             throws SQLException {
         List<List<String>> columns = new ArrayList<>();
+        String matchIndex = table.getMatchIndexName();
+        boolean excludeMatchIndex = matchIndex != null && !matchIndex.isBlank();
         List<UniqueKeyConflict> conflicts = table.getConflicts();
         if (conflicts != null) {
             for (UniqueKeyConflict conflict : conflicts) {
-                if (conflict != null && conflict.getColumns() != null && !conflict.getColumns().isEmpty()) {
-                    columns.add(conflict.getColumns());
+                if (conflict == null || conflict.getColumns() == null || conflict.getColumns().isEmpty()) {
+                    continue;
                 }
+                // 匹配键在配对后不会变，不需要参与唯一键置换
+                if (excludeMatchIndex && conflict.getIndexName() != null
+                        && conflict.getIndexName().equalsIgnoreCase(matchIndex)) {
+                    continue;
+                }
+                columns.add(conflict.getColumns());
             }
         }
         if (!columns.isEmpty()) {
@@ -914,10 +982,15 @@ public class DataSyncServiceImpl implements DataSyncService {
                 + "JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id "
                 + "WHERE i.object_id = OBJECT_ID(?) AND i.is_unique = 1 AND i.is_disabled = 0 "
                 + "AND ic.is_included_column = 0 "
+                + (excludeMatchIndex ? "AND i.name <> ? " : "")
                 + "ORDER BY i.index_id, ic.key_ordinal";
         Map<Integer, List<String>> byIndex = new LinkedHashMap<>();
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, objectName);
+            int parameter = 1;
+            statement.setString(parameter++, objectName);
+            if (excludeMatchIndex) {
+                statement.setString(parameter, matchIndex);
+            }
             try (ResultSet rs = statement.executeQuery()) {
                 while (rs.next()) {
                     byIndex.computeIfAbsent(rs.getInt("index_id"), key -> new ArrayList<>())
@@ -986,6 +1059,8 @@ public class DataSyncServiceImpl implements DataSyncService {
         if (conflicts == null || conflicts.isEmpty()) {
             return;
         }
+        String matchIndex = table.getMatchIndexName();
+        boolean excludeMatchIndex = matchIndex != null && !matchIndex.isBlank();
         String qualified = DbDialect.qualify(DbType.SQLSERVER, table.getSchema(), table.getName());
         int offset = 0;
         while (true) {
@@ -1002,6 +1077,14 @@ public class DataSyncServiceImpl implements DataSyncService {
                     continue;
                 }
                 for (UniqueKeyConflict conflict : conflicts) {
+                    if (conflict == null) {
+                        continue;
+                    }
+                    // 匹配键在配对后不会变，无需参与唯一键冲突校验
+                    if (excludeMatchIndex && conflict.getIndexName() != null
+                            && conflict.getIndexName().equalsIgnoreCase(matchIndex)) {
+                        continue;
+                    }
                     List<String> ukColumns = conflict.getColumns();
                     if (ukColumns == null || ukColumns.isEmpty()) {
                         continue;
@@ -1195,7 +1278,7 @@ public class DataSyncServiceImpl implements DataSyncService {
         try (PreparedStatement delete = connection.prepareStatement(deleteSql(dbType, qualified, keyColumns))) {
             int index = 1;
             for (String keyColumn : keyColumns) {
-                SyncSupport.bind(delete, index++, keyValue(row, keyColumn));
+                SyncSupport.bind(delete, index++, targetKeyValue(row, keyColumn));
             }
             int deleted = delete.executeUpdate();
             if (deleted != 1) {
@@ -1378,6 +1461,10 @@ public class DataSyncServiceImpl implements DataSyncService {
     private long executeUpdateByUniqueKey(Connection connection, DbType dbType, TableDataDiff table,
                                           Map<String, String> values, UniqueKeyConflict conflict) throws SQLException {
         Set<String> keyColumns = lowerSet(table.getKeyColumns());
+        if (table.isIdentityPk()) {
+            keyColumns = new HashSet<>(keyColumns);
+            keyColumns.addAll(lowerSet(table.getPrimaryKeyColumns()));
+        }
         Set<String> uniqueColumns = lowerSet(conflict.getColumns());
         List<String> setColumns = new ArrayList<>();
         for (String column : values.keySet()) {

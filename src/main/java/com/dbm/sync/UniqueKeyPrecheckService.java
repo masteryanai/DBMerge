@@ -153,6 +153,11 @@ public class UniqueKeyPrecheckService {
                 checked++;
                 List<UniqueIndex> indexes = uniqueIndexes(connection, meta, target.getDbType(), table);
                 for (UniqueIndex index : indexes) {
+                    // 所选匹配键（业务唯一键）在配对后不会变，无需再做冲突预检
+                    if (table.getMatchIndexName() != null && index.name() != null
+                            && index.name().equalsIgnoreCase(table.getMatchIndexName())) {
+                        continue;
+                    }
                     if (System.currentTimeMillis() > deadline) {
                         truncated = true;
                         break;

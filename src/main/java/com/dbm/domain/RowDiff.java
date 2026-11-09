@@ -23,6 +23,15 @@ public class RowDiff {
     /** Display values of the key columns, aligned with {@link #keyColumns}. */
     @Builder.Default
     private List<String> keyValues = new ArrayList<>();
+    /**
+     * 在目标库定位该行的 WHERE 键列（目标库当前主键列）。
+     * <p>UPDATE/DELETE 必有值；INSERT 在 {@code identityPk=true} 时为空，否则为基准库主键值。</p>
+     */
+    @Builder.Default
+    private List<String> targetKeyColumns = new ArrayList<>();
+    /** 与 {@link #targetKeyColumns} 对齐的目标库当前主键值。 */
+    @Builder.Default
+    private List<String> targetKeyValues = new ArrayList<>();
     /** Only populated for UPDATE rows. */
     @Builder.Default
     private List<ColumnValueChange> changes = new ArrayList<>();

@@ -146,8 +146,16 @@ public class DataDiffService implements DataDiffer {
         long duration = System.currentTimeMillis() - started;
         progress.log("数据比对完成：表 " + tablesCompared + " 张，新增行 " + totalInserted
                 + "，更新行 " + totalUpdated + "，删除行 " + totalDeleted + "，耗时 " + duration + "ms");
+        String matchMode = MatchKeyResolver.MODE_PRIMARY_KEY;
+        for (TableDataDiff tableDiff : tableDiffs) {
+            if (MatchKeyResolver.MODE_BUSINESS_KEY.equals(tableDiff.getMatchMode())) {
+                matchMode = MatchKeyResolver.MODE_BUSINESS_KEY;
+                break;
+            }
+        }
         return DataDiff.builder()
                 .id(dataDiffId)
+                .matchMode(matchMode)
                 .createdAt(Instant.now())
                 .durationMs(duration)
                 .oldProfileId(oldProfile.getId())
@@ -308,10 +316,10 @@ public class DataDiffService implements DataDiffer {
         String tableKey = table.key();
         String schema = schemaOf(table.oldTable());
 
-        List<String> keyColumns = resolverKeyColumns(oldTable);
-        result.setKeyColumns(keyColumns);
-        result.setHasKey(!keyColumns.isEmpty());
-        result.setKeySource(keyColumns.isEmpty() ? KEY_SOURCE_HASH : KeyResolver.keySource(oldTable));
+        MatchKeyResolver.MatchKey matchKey = MatchKeyResolver.resolve(oldTable, newTable);
+        List<String> matchColumns = new ArrayList<>(matchKey.matchColumns());
+        List<String> primaryKeyColumns = targetPrimaryKeyColumns(newTable);
+        boolean identityPk = isIdentityPrimaryKey(newTable, primaryKeyColumns);
 
         // 比对列 = 两库共有列，按旧库列顺序排列；两库分别使用各自的列名拼 SQL
         List<String> oldColumns = new ArrayList<>();
@@ -329,32 +337,50 @@ public class DataDiffService implements DataDiffer {
         if (oldColumns.isEmpty()) {
             throw new IllegalArgumentException("两库该表没有共同列，无法比对");
         }
-        if (!keyColumns.isEmpty()) {
-            for (String keyColumn : keyColumns) {
-                if (newTable.column(keyColumn) == null) {
-                    throw new IllegalArgumentException("键列 " + keyColumn + " 在新库不存在，无法按键比对");
-                }
-            }
+        List<String> oldMatchColumns = actualColumnNames(oldTable, matchColumns);
+        List<String> newMatchColumns = actualColumnNames(newTable, matchColumns);
+        boolean matchKeyUnavailable = !matchColumns.isEmpty()
+                && (oldMatchColumns.size() != matchColumns.size()
+                || newMatchColumns.size() != matchColumns.size());
+        if (matchKeyUnavailable) {
+            warnings.add("表 " + tableKey + " 的匹配键 " + matchColumns
+                    + " 无法在两侧同时定位，已退化为全行哈希比对");
+            matchColumns = new ArrayList<>();
+            oldMatchColumns = List.of();
+            newMatchColumns = List.of();
         }
+        result.setMatchMode(matchColumns.isEmpty()
+                ? MatchKeyResolver.MODE_PRIMARY_KEY : matchKey.matchMode());
+        result.setMatchIndexName(matchColumns.isEmpty() ? null : matchKey.matchIndexName());
+        result.setMatchColumns(new ArrayList<>(matchColumns));
+        result.setPrimaryKeyColumns(new ArrayList<>(primaryKeyColumns));
+        result.setIdentityPk(identityPk);
+        result.setKeyColumns(new ArrayList<>(matchColumns));
+        result.setHasKey(!matchColumns.isEmpty());
+        result.setKeySource(matchColumns.isEmpty() ? KEY_SOURCE_HASH
+                : (matchKey.businessKey() ? "UNIQUE KEY" : "PRIMARY KEY"));
 
-        // 主键列在 SELECT 结果中的下标
-        int[] oldKeyIndexes = indexesOf(oldColumns, keyColumns);
-        int[] newKeyIndexes = indexesOf(newColumns, keyColumns);
-        List<ColumnDef> keyDefs = new ArrayList<>(keyColumns.size());
-        for (String keyColumn : keyColumns) {
-            ColumnDef def = oldTable.column(keyColumn);
-            keyDefs.add(def);
+        // SELECT 列 = 共有列 + 两侧主键列（生成目标库定位键用）；已在共有列中时不重复追加
+        List<String> oldSelectColumns = new ArrayList<>(oldColumns);
+        List<String> newSelectColumns = new ArrayList<>(newColumns);
+        appendMissingColumns(oldSelectColumns, actualColumnNames(oldTable, targetPrimaryKeyColumns(oldTable)));
+        appendMissingColumns(newSelectColumns, actualColumnNames(newTable, primaryKeyColumns));
+
+        int[] oldKeyIndexes = indexesOf(oldSelectColumns, oldMatchColumns);
+        int[] newKeyIndexes = indexesOf(newSelectColumns, newMatchColumns);
+        int[] newPkIndexes = indexesOf(newSelectColumns, primaryKeyColumns);
+        List<ColumnDef> keyDefs = new ArrayList<>(oldMatchColumns.size());
+        for (String matchColumn : oldMatchColumns) {
+            keyDefs.add(oldTable.column(matchColumn));
         }
-        List<String> oldOrderBy = keyColumns;
-        List<String> newOrderBy = new ArrayList<>(keyColumns.size());
-        for (String keyColumn : keyColumns) {
-            ColumnDef newDef = newTable.column(keyColumn);
-            newOrderBy.add(newDef == null ? keyColumn : newDef.getName());
-        }
+        List<String> oldOrderBy = oldMatchColumns;
+        List<String> newOrderBy = newMatchColumns;
         int fetchSize = Math.max(properties.getDataBatchSize(), 100);
 
-        if (keyColumns.isEmpty()) {
-            warnings.add("表 " + tableKey + " 没有可用的主键/唯一键，已退化为全行哈希比对（内存占用较高）");
+        if (matchColumns.isEmpty()) {
+            if (!matchKeyUnavailable) {
+                warnings.add("表 " + tableKey + " 没有可用的主键/唯一键，已退化为全行哈希比对（内存占用较高）");
+            }
             hashCompare(oldConn, newConn, oldReader, newReader, dataDiffId, tableKey, schema,
                     oldTable, newTable, oldColumns, newColumns, columnDefs, result, warnings, cap, previewLimit,
                     progress);
@@ -366,6 +392,7 @@ public class DataDiffService implements DataDiffer {
         if (oldType != newType) {
             warnings.add("表 " + tableKey + " 两侧方言不同（" + oldType + " / " + newType
                     + "），已退化为全行哈希比对");
+            clearMatchKey(result);
             hashCompare(oldConn, newConn, oldReader, newReader, dataDiffId, tableKey, schema,
                     oldTable, newTable, oldColumns, newColumns, columnDefs, result, warnings, cap, previewLimit,
                     progress);
@@ -383,10 +410,10 @@ public class DataDiffService implements DataDiffer {
         // 顺带收集「更新行里发生变化的列」，用于判定该表是否只是创建/修改时间不同
         List<String> updatedColumns = new ArrayList<>();
         try (RowCursor oldCursor = tableDataReader.open(oldConn, oldType, schema,
-                table.oldTable().name(), oldColumns, oldOrderColumns, oldOrderExpressions, fetchSize);
+                table.oldTable().name(), oldSelectColumns, oldOrderColumns, oldOrderExpressions, fetchSize);
              RowCursor newCursor = tableDataReader.open(newConn, newType,
                      schemaOf(table.newTable()), table.newTable().name(),
-                     newColumns, newOrderColumns, newOrderExpressions, fetchSize)) {
+                     newSelectColumns, newOrderColumns, newOrderExpressions, fetchSize)) {
 
             String[] oldRow = fetch(oldCursor);
             if (oldRow != null) {
@@ -415,10 +442,17 @@ public class DataDiffService implements DataDiffer {
                 }
                 if (compare < 0) {
                     // 旧库有、新库没有 → 需要插入
+                    // IDENTITY 主键由目标库生成，不写主键；否则沿用基准库主键值
+                    List<String> insertTargetKeyColumns = identityPk
+                            ? List.of() : new ArrayList<>(primaryKeyColumns);
+                    List<String> insertTargetKeyValues = identityPk
+                            ? List.of() : alignedValues(oldRow, primaryKeyColumns, oldSelectColumns);
                     RowDiff diff = RowDiff.builder()
                             .change(RowChangeType.INSERT)
-                            .keyColumns(new ArrayList<>(keyColumns))
+                            .keyColumns(new ArrayList<>(matchColumns))
                             .keyValues(keyValues(oldRow, oldKeyIndexes))
+                            .targetKeyColumns(new ArrayList<>(insertTargetKeyColumns))
+                            .targetKeyValues(new ArrayList<>(insertTargetKeyValues))
                             .oldRow(rowImage(oldRow, oldColumns))
                             .newRow(new LinkedHashMap<>())
                             .selected(true)
@@ -430,8 +464,10 @@ public class DataDiffService implements DataDiffer {
                     // 新库多出的行 → 删除（默认不参与同步）
                     RowDiff diff = RowDiff.builder()
                             .change(RowChangeType.DELETE)
-                            .keyColumns(new ArrayList<>(keyColumns))
+                            .keyColumns(new ArrayList<>(matchColumns))
                             .keyValues(keyValues(newRow, newKeyIndexes))
+                            .targetKeyColumns(new ArrayList<>(primaryKeyColumns))
+                            .targetKeyValues(keyValues(newRow, newPkIndexes))
                             .oldRow(new LinkedHashMap<>())
                             .newRow(rowImage(newRow, newColumns))
                             .selected(false)
@@ -440,9 +476,14 @@ public class DataDiffService implements DataDiffer {
                     emit(dataDiffId, tableKey, diff, result, previewLimit);
                     newRow = advance(newCursor, result, false);
                 } else {
-                    // 同一行：比较共有列
+                    // 同一行：比较共有列；业务键配对时主键列只用于定位目标行，不参与值比较
+                    // （备份还原副本的 IDENTITY 主键重排不应被误判成 UPDATE）
                     List<ColumnValueChange> changes = new ArrayList<>();
                     for (int i = 0; i < oldColumns.size(); i++) {
+                        if (matchKey.businessKey()
+                                && containsIgnoreCase(primaryKeyColumns, oldColumns.get(i))) {
+                            continue;
+                        }
                         String currentValue = newRow[i];
                         String desiredValue = oldRow[i];
                         if (!Objects.equals(currentValue, desiredValue)) {
@@ -463,8 +504,10 @@ public class DataDiffService implements DataDiffer {
                         }
                         RowDiff diff = RowDiff.builder()
                                 .change(RowChangeType.UPDATE)
-                                .keyColumns(new ArrayList<>(keyColumns))
+                                .keyColumns(new ArrayList<>(matchColumns))
                                 .keyValues(keyValues(oldRow, oldKeyIndexes))
+                                .targetKeyColumns(new ArrayList<>(primaryKeyColumns))
+                                .targetKeyValues(keyValues(newRow, newPkIndexes))
                                 .changes(changes)
                                 .oldRow(rowImage(oldRow, oldColumns))
                                 .newRow(rowImage(newRow, newColumns))
@@ -727,20 +770,80 @@ public class DataDiffService implements DataDiffer {
 
     // ---------------------------------------------------------------- 其他工具
 
-    private static List<String> resolverKeyColumns(TableDef table) {
-        List<String> keys = KeyResolver.keyColumns(table);
-        if (keys == null || keys.isEmpty()) {
-            return new ArrayList<>();
+    /** 目标表主键列的真实列名；没有主键或元数据不完整时返回空列表。 */
+    private static List<String> targetPrimaryKeyColumns(TableDef table) {
+        return actualColumnNames(table, KeyResolver.primaryKeyColumns(table));
+    }
+
+    /** 目标表主键是否 IDENTITY 自增主键（主键列全部为 identity 列）。 */
+    private static boolean isIdentityPrimaryKey(TableDef table, List<String> primaryKeyColumns) {
+        if (primaryKeyColumns == null || primaryKeyColumns.isEmpty()) {
+            return false;
         }
-        List<String> result = new ArrayList<>(keys.size());
-        for (String key : keys) {
-            if (key == null || key.isBlank()) {
-                continue;
+        for (String column : primaryKeyColumns) {
+            ColumnDef def = table.column(column);
+            if (def == null || !def.isIdentity()) {
+                return false;
             }
-            ColumnDef column = table.column(key);
-            result.add(column == null ? key : column.getName());
+        }
+        return true;
+    }
+
+    /** 把列名解析为表定义中的真实列名；任一列不存在则返回空列表。 */
+    private static List<String> actualColumnNames(TableDef table, List<String> names) {
+        if (table == null || names == null || names.isEmpty()) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>(names.size());
+        for (String name : names) {
+            if (name == null || name.isBlank()) {
+                return List.of();
+            }
+            ColumnDef column = table.column(name);
+            if (column == null || column.getName() == null) {
+                return List.of();
+            }
+            result.add(column.getName());
         }
         return result;
+    }
+
+    private static void appendMissingColumns(List<String> columns, List<String> candidates) {
+        for (String candidate : candidates) {
+            if (candidate != null && !containsIgnoreCase(columns, candidate)) {
+                columns.add(candidate);
+            }
+        }
+    }
+
+    /** 按列名从行里取值；任一列缺失时返回空列表（目标库定位键宁可缺省也不拼错列）。 */
+    private static List<String> alignedValues(String[] row, List<String> columns, List<String> selectColumns) {
+        if (columns == null || columns.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<String> values = new ArrayList<>(columns.size());
+        for (String column : columns) {
+            int index = indexOfIgnoreCase(selectColumns, column);
+            if (index < 0 || index >= row.length) {
+                return new ArrayList<>();
+            }
+            values.add(row[index]);
+        }
+        return values;
+    }
+
+    /** 哈希退化时清掉匹配键信息，避免遗留“看起来有业务键”的字段。 */
+    private static void clearMatchKey(TableDataDiff result) {
+        result.setMatchMode(MatchKeyResolver.MODE_PRIMARY_KEY);
+        result.setMatchIndexName(null);
+        result.setMatchColumns(new ArrayList<>());
+        result.setKeyColumns(new ArrayList<>());
+        result.setHasKey(false);
+        result.setKeySource(KEY_SOURCE_HASH);
+    }
+
+    private static boolean containsIgnoreCase(List<String> values, String target) {
+        return indexOfIgnoreCase(values, target) >= 0;
     }
 
     private static List<ColumnDef> safeColumns(TableDef table) {
