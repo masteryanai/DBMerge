@@ -1069,7 +1069,7 @@
             + '      <button type="button" class="btn btn--xs btn--ghost guide-help" id="gSchemaHelp" title="本步骤帮助"><i class="bi bi-question-lg"></i></button>'
             + '    </div>'
             + '  </div>'
-            + '  <div class="guide-tables guide-tables--fit"><table><thead><tr><th style="width:28px"></th><th>表名</th><th>类型</th><th>差异</th><th>变更数</th><th>破坏性</th><th>操作</th></tr></thead>'
+            + '  <div class="guide-tables guide-tables--task"><table><thead><tr><th style="width:28px"></th><th>表名</th><th>类型</th><th>差异</th><th>变更数</th><th>破坏性</th><th>操作</th></tr></thead>'
             + '<tbody id="gSchemaBody"><tr><td colspan="7">' + DBM.skeleton('table', 6) + '</td></tr></tbody></table></div>'
             + '  <div class="guide-tablefoot">'
             + '    <span class="guide-hint" id="gSchemaSelInfo">已选 0 张</span>'
@@ -1479,6 +1479,7 @@
             + '    <span class="guide-kpi">待插入 <b>' + num(diff.totalInserted) + '</b></span>'
             + '    <span class="guide-kpi">待更新 <b>' + num(diff.totalUpdated) + '</b></span>'
             + '    <span class="guide-kpi" id="gKpiDeletes">待删除 <b>' + num(diff.totalDeleted) + '</b><small class="kpi-suffix hidden">仅显示</small></span>'
+            + '    <span class="guide-kpi is-off" id="gKpiConflicts">冲突行 <b>0</b></span>'
             + (ignoredCount ? '    <span class="badge badge--muted">已忽略 ' + num(ignoredCount) + ' 张</span>' : '')
             + (guide.dataStatementCount
                 ? '    <span class="badge ' + (guide.dataExecuted ? 'badge--ok' : 'badge--muted') + '">'
@@ -1504,6 +1505,7 @@
             + '      <button type="button" class="btn btn--xs btn--ghost" id="gBtnDataNone">全不选</button>'
             + '      <button type="button" class="btn btn--xs btn--ghost" id="gBtnDataIgnore"><i class="bi bi-slash-circle"></i> 忽略已选</button>'
             + '      <button type="button" class="btn btn--xs btn--ghost hidden" id="gBtnDataUnignore"><i class="bi bi-arrow-counterclockwise"></i> 移出忽略</button>'
+            + '      <button type="button" class="btn btn--xs btn--danger-text hidden" id="gBtnConflicts" title="查看并裁决唯一键冲突"><i class="bi bi-exclamation-triangle"></i> 唯一键冲突裁决 <span class="badge badge--warn" id="gConflictBtnCount">0 组</span></button>'
             + '    </div>'
             + '    <div class="guide-toolbar__actions">'
             + '      <button type="button" class="btn btn--ghost guide-tool-btn" id="gBtnDataSave" title="仅生成并保存数据脚本，不执行；可先只保存，稍后再执行。"><i class="bi bi-download"></i> 仅生成并保存脚本</button>'
@@ -1518,26 +1520,13 @@
             + '      <button type="button" class="btn btn--xs btn--ghost guide-help" id="gDataHelp" title="本步骤帮助"><i class="bi bi-question-lg"></i></button>'
             + '    </div>'
             + '  </div>'
-            + '  <div class="guide-tables guide-tables--fit"><table><thead><tr><th style="width:28px"></th><th>表</th><th>主键</th><th>差异</th><th>行数</th><th>操作</th></tr></thead>'
+            + '  <div class="guide-tables guide-tables--task"><table><thead><tr><th style="width:28px"></th><th>表</th><th>主键</th><th>差异</th><th>行数</th><th>操作</th></tr></thead>'
             + '<tbody id="gDataBody"><tr><td colspan="6">' + DBM.skeleton('table', 6) + '</td></tr></tbody></table></div>'
             + '  <div class="guide-tablefoot">'
             + '    <span class="guide-hint" id="gDataSelInfo">已选 0 张</span>'
             + '    <span id="gDataPager"></span>'
             + '  </div>'
             + '  <div id="gDataResult"></div>'
-            + '</div>'
-            + '<div id="gConflictPanel" class="guide-panel gconf hidden" style="margin-top:10px">'
-            + '  <div class="gconf-head">'
-            + '    <span class="gconf-title">唯一键冲突裁决</span>'
-            + '    <span class="badge badge--warn" id="gConflictBadge"></span>'
-            + '  </div>'
-            + '  <div class="gconf-hint" id="gConflictHint"></div>'
-            + '  <div class="gconf-tablewrap"><table class="gconf-table"><colgroup>'
-            + '    <col style="width:19%"><col style="width:22%"><col style="width:8%"><col style="width:25%"><col style="width:14%"><col style="width:12%">'
-            + '  </colgroup><thead><tr>'
-            + '    <th>表</th><th>唯一索引</th><th class="num">冲突行</th><th>样例键值</th><th>状态</th><th>操作</th>'
-            + '  </tr></thead><tbody id="gConflictBody"></tbody></table></div>'
-            + '  <div id="gConflictStale" class="gconf-stale"></div>'
             + '</div>'
             + '<div class="guide-actions guide-actions--next">'
             + '  <button type="button" class="btn btn--primary" id="gBtnToDone">下一步：导出脚本 <i class="bi bi-arrow-right"></i></button>'
@@ -1617,6 +1606,7 @@
         $('gBtnToDone').addEventListener('click', () => {
             patchGuide(state.guide.id, { stage: 'DONE' }).then(() => refreshGuide()).catch(DBM.error);
         });
+        $('gBtnConflicts').addEventListener('click', () => openConflictsModal());
 
         refreshDataBody(diff);
         if (state.lastData) renderDataResult(state.lastData);
@@ -1626,47 +1616,113 @@
     // ---------------------------------------------------- 唯一键冲突裁决面板
 
     let conflictGroupsCache = [];
+    let conflictViewCache = null;
 
     const CONFLICT_MODE_LABEL = {
         UPDATE_BY_UK: '按唯一键更新',
         REMAP_PK: '主键重映射'
     };
 
+    const CONFLICT_PANEL_HTML =
+        '<div id="gConflictPanel" class="gconf">'
+        + '<div class="gconf-head">'
+        + '  <span class="gconf-title">唯一键冲突裁决</span>'
+        + '  <span class="badge badge--warn" id="gConflictBadge"></span>'
+        + '</div>'
+        + '<div class="gconf-hint" id="gConflictHint"></div>'
+        + '<div class="gconf-tablewrap"><table class="gconf-table"><colgroup>'
+        + '  <col style="width:19%"><col style="width:22%"><col style="width:8%"><col style="width:25%"><col style="width:14%"><col style="width:12%">'
+        + '</colgroup><thead><tr>'
+        + '  <th>表</th><th>唯一索引</th><th class="num">冲突行</th><th>样例键值</th><th>状态</th><th>操作</th>'
+        + '</tr></thead><tbody id="gConflictBody"></tbody></table></div>'
+        + '<div id="gConflictStale" class="gconf-stale"></div>'
+        + '</div>';
+
     function loadConflicts() {
-        const panel = $('gConflictPanel');
-        if (!panel) return;
-        DBM.get('/api/guide/' + encodeURIComponent(state.guide.id) + '/conflicts')
-            .then((view) => renderConflicts(view))
-            .catch(() => { panel.classList.add('hidden'); updateConflictGuard(0); });
+        if (!state.guide || !state.guide.id) return Promise.resolve();
+        return DBM.get('/api/guide/' + encodeURIComponent(state.guide.id) + '/conflicts')
+            .then((view) => applyConflictView(view))
+            .catch(() => applyConflictView({ summary: {}, groups: [], staleDecisions: [] }));
     }
 
-    function renderConflicts(view) {
-        const panel = $('gConflictPanel');
-        if (!panel) return;
-        const summary = (view && view.summary) || {};
-        const groups = (view && view.groups) || [];
-        const stale = (view && view.staleDecisions) || [];
-        panel.classList.toggle('hidden', groups.length === 0 && stale.length === 0);
-        if (groups.length === 0) {
-            updateConflictGuard(0);
-            return;
+    /** 更新 KPI/按钮/执行守卫，并在裁决弹窗打开时重绘其内容。 */
+    function applyConflictView(view) {
+        conflictViewCache = view || { summary: {}, groups: [], staleDecisions: [] };
+        const summary = conflictViewCache.summary || {};
+        const groups = conflictViewCache.groups || [];
+        const stale = conflictViewCache.staleDecisions || [];
+        conflictGroupsCache = groups;
+        const totalRows = summary.conflictRows
+            || groups.reduce((sum, g) => sum + (g.conflictRows || 0), 0);
+        const undecided = summary.undecidedGroups || 0;
+
+        const kpi = $('gKpiConflicts');
+        if (kpi) {
+            kpi.querySelector('b').textContent = num(totalRows);
+            kpi.classList.toggle('is-off', totalRows === 0);
+            kpi.classList.toggle('is-warn', totalRows > 0 && undecided > 0);
         }
+        const btn = $('gBtnConflicts');
+        if (btn) {
+            btn.classList.toggle('hidden', groups.length === 0 && stale.length === 0);
+            btn.classList.toggle('is-alert', undecided > 0);
+            const cnt = $('gConflictBtnCount');
+            if (cnt) {
+                cnt.textContent = groups.length + ' 组 / ' + num(totalRows) + ' 行';
+                cnt.className = 'badge ' + (undecided > 0 ? 'badge--warn' : 'badge--success');
+            }
+        }
+        updateConflictGuard(undecided);
+        renderConflictsInto();
+    }
+
+    function renderConflictsInto() {
+        const body = $('gConflictBody');
+        if (!body) return; // 裁决弹窗未打开
+        const view = conflictViewCache || {};
+        const summary = view.summary || {};
+        const groups = view.groups || [];
+        const stale = view.staleDecisions || [];
         const undecided = summary.undecidedGroups || 0;
         const badge = $('gConflictBadge');
-        badge.textContent = groups.length + ' 组 · '
-            + (summary.conflictRows || 0).toLocaleString('zh-CN') + ' 行';
-        badge.className = 'badge ' + (undecided > 0 ? 'badge--warn' : 'badge--success');
-        $('gConflictHint').textContent = undecided > 0
-            ? ('还有 ' + undecided + ' 组未裁决，执行合并会被阻止；可整组或逐行裁决。')
-            : '全部冲突已裁决；脚本会把对应 INSERT 改写为更新或重映射。';
-        conflictGroupsCache = groups;
-        $('gConflictBody').innerHTML = groups.map(conflictGroupRow).join('');
+        if (badge) {
+            badge.textContent = groups.length + ' 组 · '
+                + (summary.conflictRows || 0).toLocaleString('zh-CN') + ' 行';
+            badge.className = 'badge ' + (undecided > 0 ? 'badge--warn' : 'badge--success');
+        }
+        const hint = $('gConflictHint');
+        if (hint) {
+            hint.textContent = undecided > 0
+                ? ('还有 ' + undecided + ' 组未裁决，执行合并会被阻止；可整组或逐行裁决。')
+                : '全部冲突已裁决；脚本会把对应 INSERT 改写为更新或重映射。';
+        }
+        body.innerHTML = groups.map(conflictGroupRow).join('');
         bindConflictEvents();
-        $('gConflictStale').textContent = stale.length
-            ? ('失效裁决 ' + stale.length + ' 条（本次比对找不到对应键值，需复核）：'
-                + stale.map((s) => s.table + ' / ' + s.indexName + ' / ' + s.keyValue).join('；'))
-            : '';
-        updateConflictGuard(undecided);
+        const staleEl = $('gConflictStale');
+        if (staleEl) {
+            staleEl.textContent = stale.length
+                ? ('失效裁决 ' + stale.length + ' 条（本次比对找不到对应键值，需复核）：'
+                    + stale.map((s) => s.table + ' / ' + s.indexName + ' / ' + s.keyValue).join('；'))
+                : '';
+        }
+    }
+
+    function openConflictsModal() {
+        const view = conflictViewCache || {};
+        const groups = view.groups || [];
+        const stale = view.staleDecisions || [];
+        if (groups.length === 0 && stale.length === 0) {
+            DBM.toast('本次比对没有需要裁决的唯一键冲突。', 'ok');
+            return;
+        }
+        DBM.modal({
+            title: '唯一键冲突裁决',
+            icon: 'bi-exclamation-triangle',
+            size: 'modal--wide',
+            body: '<div class="gconf-modal">' + CONFLICT_PANEL_HTML + '</div>',
+            showFooter: false
+        });
+        renderConflictsInto();
     }
 
     function conflictGroupRow(group) {
@@ -1762,7 +1818,7 @@
         }
         return DBM.post('/api/guide/' + encodeURIComponent(state.guide.id) + '/conflicts/decide', body)
             .then((view) => {
-                renderConflicts(view);
+                applyConflictView(view);
                 DBM.toast(batch ? '已整组裁决：' + (CONFLICT_MODE_LABEL[mode] || mode)
                     : '已裁决该键值：' + (CONFLICT_MODE_LABEL[mode] || mode), 'ok');
             })
@@ -1774,7 +1830,7 @@
         if (keyValue != null) body.keyValue = keyValue;
         return DBM.post('/api/guide/' + encodeURIComponent(state.guide.id) + '/conflicts/clear', body)
             .then((view) => {
-                renderConflicts(view);
+                applyConflictView(view);
                 DBM.toast('已撤销裁决' + (view.removed ? '（' + view.removed + ' 条）' : ''), 'ok');
             })
             .catch(DBM.error);

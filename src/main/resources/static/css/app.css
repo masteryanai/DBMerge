@@ -5535,20 +5535,15 @@ a.btn--ghost, a.btn--ghost:visited { color: var(--text); }
 .gconf-actions .btn{height:24px;padding:0 6px;font-size:11px;justify-content:center;white-space:nowrap}
 .gconf-stale{padding:8px 14px 10px;font-size:12px;color:var(--text-3,#64748b)}
 .gconf-stale:empty{display:none}
-/* 数据步骤出现唯一键冲突裁决面板时：允许页面滚动，避免面板被一屏工作区裁切 */
-body.embed-mode:has(#gConflictPanel:not(.hidden)) { height: auto; overflow: auto; }
-body.embed-mode:has(#gConflictPanel:not(.hidden)) .content,
-body.embed-mode:has(#gConflictPanel:not(.hidden)) .content > main,
-body.embed-mode:has(#gConflictPanel:not(.hidden)) .main,
-body.embed-mode:has(#gConflictPanel:not(.hidden)) #wizardCard,
-body.embed-mode:has(#gConflictPanel:not(.hidden)) #wizardCard > .card__body,
-body.embed-mode:has(#gConflictPanel:not(.hidden)) #stepBody,
-body.embed-mode:has(#gConflictPanel:not(.hidden)) #stepBody > .guide-panel {
-    height: auto !important;
-    max-height: none !important;
-    flex: 0 0 auto !important;
-    overflow: visible !important;
-}
+/* 唯一键冲突裁决放在模态框内：面板占满可用高度，仅表格内部滚动 */
+.gconf-modal{display:flex;flex-direction:column;min-height:0}
+.gconf-modal .gconf{max-height:64vh;border:0;padding:0;background:transparent}
+.gconf-modal .gconf-title{display:none}
+.gconf-modal .gconf-head{justify-content:flex-start}
+.gconf-modal .gconf-tablewrap{margin-top:8px;border:1px solid var(--border);border-radius:8px}
+.gconf-modal #gConflictStale{margin-top:8px}
+#gKpiConflicts.is-warn b{color:var(--danger-600,#dc2626)}
+#gBtnConflicts.is-alert{color:var(--danger-600,#dc2626)}
 
 /* --- 匹配方式标签：业务唯一键（绿）/ 主键（amber） --- */
 .match-badge {
