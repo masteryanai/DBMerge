@@ -436,12 +436,9 @@ public class DataSyncServiceImpl implements DataSyncService {
                              ProgressSink progress) throws SQLException {
         long applied = 0;
         List<String> identityColumns = identityColumns(connection, dbType, table);
-        boolean identityInsert = dbType == DbType.SQLSERVER && !identityColumns.isEmpty();
+        boolean canIdentityInsert = dbType == DbType.SQLSERVER && !identityColumns.isEmpty();
         String qualified = DbDialect.qualify(dbType, table.getSchema(), table.getName());
         try {
-            if (identityInsert) {
-                JdbcUtil.execute(connection, "SET IDENTITY_INSERT " + qualified + " ON");
-            }
             int offset = 0;
             int batchSize = batchSize();
             int pending = 0;
@@ -472,7 +469,6 @@ public class DataSyncServiceImpl implements DataSyncService {
                         continue;
                     }
                     ConflictRoute route = conflictRoute(table, insertValues, decisions);
-                    boolean preservePrimaryKey = false;
                     if (route != null) {
                         // 先把已积累的批量插入落库，保证裁决行与普通行的执行顺序可预期
                         for (PreparedStatement pendingStatement : cache.values()) {
@@ -490,11 +486,13 @@ public class DataSyncServiceImpl implements DataSyncService {
                         }
                         if (ConflictDecision.MODE_REMAP_PK.equalsIgnoreCase(route.decision().getMode())) {
                             executeDeleteByUniqueKey(connection, dbType, table, insertValues, route.conflict());
-                            // 继续走普通 INSERT：IDENTITY_INSERT ON 下必须保留基准库（期望状态）的主键
-                            preservePrimaryKey = true;
+                            // 重映射必须写回基准库的显式主键：仅这一行临时开启 IDENTITY_INSERT
+                            applied += insertPreservingIdentity(connection, dbType, table, values, canIdentityInsert,
+                                    cache, progress);
+                            continue;
                         }
                     }
-                    Map<String, String> writeValues = preservePrimaryKey ? values : insertValues;
+                    Map<String, String> writeValues = insertValues;
                     String columns = String.join(",", writeValues.keySet());
                     PreparedStatement statement = cache.computeIfAbsent("I|" + columns, key -> {
                         try {
@@ -530,14 +528,47 @@ public class DataSyncServiceImpl implements DataSyncService {
             }
             return applied;
         } finally {
-            if (identityInsert) {
-                try {
-                    JdbcUtil.execute(connection, "SET IDENTITY_INSERT " + qualified + " OFF");
-                } catch (SQLException ex) {
-                    progress.log("关闭 IDENTITY_INSERT 失败，请人工检查：" + ex.getMessage());
-                }
+            // IDENTITY_INSERT 仅在写回显式主键时按行开启/关闭（见 insertPreservingIdentity），此处无需恢复
+        }
+    }
+
+    /**
+     * 重映射裁决：写回基准库的期望显式主键。IDENTITY 表必须先开 IDENTITY_INSERT 才能写 identity 列，
+     * 写完立即关闭；否则同一连接后续的普通 INSERT（省略主键）会报
+     * 「Explicit value must be specified for identity column ... when IDENTITY_INSERT is set to ON」。
+     */
+    private long insertPreservingIdentity(Connection connection, DbType dbType, TableDataDiff table,
+                                          Map<String, String> values, boolean canIdentityInsert,
+                                          Map<String, PreparedStatement> cache, ProgressSink progress)
+            throws SQLException {
+        String qualified = DbDialect.qualify(dbType, table.getSchema(), table.getName());
+        if (!canIdentityInsert) {
+            throw new IllegalStateException("表 " + table.displayName()
+                    + " 需要写回显式主键，但目标库未识别到 IDENTITY 列，无法使用 IDENTITY_INSERT");
+        }
+        String columns = String.join(",", values.keySet());
+        PreparedStatement statement = cache.computeIfAbsent("I|" + columns, key -> {
+            try {
+                return connection.prepareStatement(insertSql(dbType, qualified, values.keySet()));
+            } catch (SQLException ex) {
+                throw new IllegalStateException("准备插入语句失败：" + ex.getMessage(), ex);
+            }
+        });
+        JdbcUtil.execute(connection, "SET IDENTITY_INSERT " + qualified + " ON");
+        try {
+            int index = 1;
+            for (String value : values.values()) {
+                SyncSupport.bind(statement, index++, value);
+            }
+            statement.executeUpdate();
+        } finally {
+            try {
+                JdbcUtil.execute(connection, "SET IDENTITY_INSERT " + qualified + " OFF");
+            } catch (SQLException ex) {
+                progress.log("关闭 IDENTITY_INSERT 失败，请人工检查：" + ex.getMessage());
             }
         }
+        return 1;
     }
 
     private long syncUpdates(Connection connection, DataRowStore store, DataDiff diff, TableDataDiff table,
