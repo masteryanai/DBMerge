@@ -41,6 +41,7 @@ import com.dbm.store.ProfileRepository;
 import com.dbm.store.SchemaDiffRepository;
 import com.dbm.sync.DataSyncService;
 import com.dbm.sync.SchemaSyncService;
+import com.dbm.sync.UniqueKeyConflictDetectionService;
 import com.dbm.sync.UniqueKeyPrecheckResponse;
 import com.dbm.sync.UniqueKeyPrecheckService;
 
@@ -73,6 +74,7 @@ public class MergeGuideService {
     private final DatabaseGuard guard;
     private final AuditService audit;
     private final UniqueKeyPrecheckService precheckService;
+    private final UniqueKeyConflictDetectionService uniqueKeyDetection;
     private final ConflictAdjudicationService conflictAdjudication;
 
     public MergeGuideService(MergeGuideRepository guides,
@@ -87,6 +89,7 @@ public class MergeGuideService {
                              DatabaseGuard guard,
                              AuditService audit,
                              UniqueKeyPrecheckService precheckService,
+                             UniqueKeyConflictDetectionService uniqueKeyDetection,
                              ConflictAdjudicationService conflictAdjudication) {
         this.guides = guides;
         this.profiles = profiles;
@@ -100,6 +103,7 @@ public class MergeGuideService {
         this.guard = guard;
         this.audit = audit;
         this.precheckService = precheckService;
+        this.uniqueKeyDetection = uniqueKeyDetection;
         this.conflictAdjudication = conflictAdjudication;
     }
 
@@ -444,6 +448,9 @@ public class MergeGuideService {
             return skipped;
         }
         UniqueKeyPrecheckService.Report report = precheckService.precheck(ctx.target(), ctx.diff(), selection);
+        // 顺手把「按当前目标库」的检测结果写回 diff：冲突面板/后续执行都使用同一份最新数据（issue #15）。
+        uniqueKeyDetection.persist(ctx.diff(), report, selection.getTableKeys());
+        dataDiffs.save(ctx.diff());
         // 已人工裁决的唯一键冲突不再按「未处理冲突」列出（issue #14）：
         // 弹窗需要区分「已按裁决执行」与「仍未裁决」，否则会误导用户以为冲突没生效。
         Map<String, Object> result = UniqueKeyPrecheckResponse.toGuideMap(report, guide.getConflictDecisions());
@@ -480,6 +487,20 @@ public class MergeGuideService {
         return selection;
     }
 
+    /**
+     * 执行/生成数据脚本前，用目标库的当前数据刷新唯一键冲突。
+     *
+     * <p>数据比对只在比对时点检测一次冲突；如果之后副本被部分执行或手工写入，
+     * 会出现「比对时没有、现在有」的唯一键冲突。此时还沿用旧冲突列表，执行侧会把
+     * 这些行当普通 INSERT，运行期报唯一键错误并整库回滚（issue #15）。</p>
+     */
+    private void refreshConflicts(Profile target, DataDiff diff, List<String> tableKeys) {
+        UniqueKeyConflictDetectionService.Result result = uniqueKeyDetection.detect(target, diff, tableKeys);
+        dataDiffs.save(diff);
+        log.info("刷新唯一键冲突：diff={} 表={} 冲突行={}", diff.getId(),
+                result.checkedTables(), result.conflictRows());
+    }
+
     public Map<String, Object> applyData(String id, Map<String, Object> body) {
         MergeGuide guide = guides.findRequired(id);
         DataContext ctx = dataContext(guide, body);
@@ -489,6 +510,8 @@ public class MergeGuideService {
 
         boolean execute = bool(body, "execute", false);
         DataSelection selection = dataSelection(body);
+        // 先按目标库当前数据刷新冲突，避免用比对时的陈旧冲突列表生成/执行脚本（issue #15）。
+        refreshConflicts(target, diff, selection.getTableKeys());
         if (execute) {
             // 已裁决的唯一键冲突允许继续，未裁决的冲突在这里阻断（脚本生成阶段允许先生成，再看 warning）。
             requireConflictsDecided(guide);

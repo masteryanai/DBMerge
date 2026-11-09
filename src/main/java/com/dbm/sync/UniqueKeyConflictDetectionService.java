@@ -1,9 +1,12 @@
 package com.dbm.sync;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,20 +59,61 @@ public class UniqueKeyConflictDetectionService {
      * @param diff   数据比对结果
      */
     public Result detect(Profile target, DataDiff diff) {
+        return detect(target, diff, null);
+    }
+
+    /**
+     * 对已保存的数据比对结果执行唯一键冲突检测，并只刷新给定表的冲突（{@code tableKeys} 为空表示全部）。
+     *
+     * <p>合并执行前需要用目标库的**当前**数据重新检测：上一次部分执行/手工写入会给副本带来
+     * 新的唯一键冲突，如果继续用比对时保存的旧冲突列表，执行侧会把这些行当普通 INSERT 处理，
+     * 运行期报唯一键错误并整库回滚（issue #15）。</p>
+     *
+     * @param target    目标库（数据要写入的一侧，即 diff 的 newProfile）
+     * @param diff      数据比对结果
+     * @param tableKeys 需要刷新冲突的表 key；为空表示全部表
+     */
+    public Result detect(Profile target, DataDiff diff, Collection<String> tableKeys) {
         DataSelection selection = new DataSelection();
         selection.setIncludeInserts(true);
         selection.setIncludeUpdates(false);
         selection.setIncludeDeletes(false);
+        Set<String> scoped = null;
+        if (tableKeys != null && !tableKeys.isEmpty()) {
+            scoped = new HashSet<>(tableKeys);
+            selection.setTableKeys(new ArrayList<>(scoped));
+        }
         UniqueKeyPrecheckService.Report report = precheckService.precheck(target, diff, selection);
-        apply(diff, report);
+        applyScoped(diff, report, scoped);
         return new Result(report.candidateTables(), report.checkedTables(),
                 report.conflictTables(), report.conflictRows(), report.skippedTables(), report.truncated());
+    }
+
+    /**
+     * 把已有预检结果写回 diff（只刷新 {@code tableKeys} 内的表，为空表示全部）。
+     * 供「预检后立即让冲突面板使用最新结果」的场景调用，调用方负责再保存 diff。
+     */
+    public void persist(DataDiff diff, UniqueKeyPrecheckService.Report report, Collection<String> tableKeys) {
+        Set<String> scoped = null;
+        if (tableKeys != null && !tableKeys.isEmpty()) {
+            scoped = new HashSet<>(tableKeys);
+        }
+        applyScoped(diff, report, scoped);
     }
 
     /**
      * 把预检结果按表聚合写回 diff。包级可见，方便单测直接构造 Report 验证映射。
      */
     static void apply(DataDiff diff, UniqueKeyPrecheckService.Report report) {
+        applyScoped(diff, report, null);
+    }
+
+    /**
+     * 只清空并重写 {@code scope} 内表的冲突，其它表的冲突保持不变。
+     *
+     * @param scope 需要刷新的表 key 集合；{@code null} 表示全部表
+     */
+    static void applyScoped(DataDiff diff, UniqueKeyPrecheckService.Report report, Set<String> scope) {
         if (diff == null) {
             return;
         }
@@ -78,11 +122,13 @@ public class UniqueKeyConflictDetectionService {
             if (table == null) {
                 continue;
             }
-            table.setConflictRows(0);
-            if (table.getConflicts() == null) {
-                table.setConflicts(new ArrayList<>());
-            } else {
-                table.getConflicts().clear();
+            if (scope == null || scope.contains(table.key())) {
+                table.setConflictRows(0);
+                if (table.getConflicts() == null) {
+                    table.setConflicts(new ArrayList<>());
+                } else {
+                    table.getConflicts().clear();
+                }
             }
             byKey.put(table.key(), table);
         }

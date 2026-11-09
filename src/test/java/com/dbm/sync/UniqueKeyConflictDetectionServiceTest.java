@@ -105,4 +105,30 @@ class UniqueKeyConflictDetectionServiceTest {
         assertTrue(diff.getTables().get(0).getConflicts().isEmpty());
         assertEquals(0, diff.getTables().get(0).getConflictRows());
     }
+
+    /** issue #15：只刷新本次参与合并的表，其它表保留原有冲突，避免面板数据被误清空。 */
+    @Test
+    void scopedRefreshKeepsConflictsOfTablesOutsideScope() {
+        TableDataDiff inScope = table("T_IN");
+        TableDataDiff outScope = table("T_OUT");
+        DataDiff diff = DataDiff.builder()
+                .tables(new ArrayList<>(List.of(inScope, outScope)))
+                .build();
+        UniqueKeyConflictDetectionService.applyScoped(diff, report(List.of(
+                        conflict("dbo.T_IN", "UC_OLD", 9, "old"),
+                        conflict("dbo.T_OUT", "UC_OUT", 7, "out"))),
+                java.util.Set.of("dbo.T_IN", "dbo.T_OUT"));
+        assertEquals(9, inScope.getConflictRows());
+        assertEquals(7, outScope.getConflictRows());
+
+        // 只刷新 T_IN：T_IN 换成新结果，T_OUT 原冲突保留。
+        UniqueKeyConflictDetectionService.applyScoped(diff, report(List.of(
+                        conflict("dbo.T_IN", "UC_NEW", 2, "new"))),
+                java.util.Set.of("dbo.T_IN"));
+
+        assertEquals(2, inScope.getConflictRows());
+        assertEquals("UC_NEW", inScope.getConflicts().get(0).getIndexName());
+        assertEquals(7, outScope.getConflictRows());
+        assertEquals(1, outScope.getConflicts().size());
+    }
 }
