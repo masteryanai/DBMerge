@@ -403,9 +403,14 @@ public class DataSyncServiceImpl implements DataSyncService {
                     // UPDATE 可能把唯一键改成目标库已存在的值（例如副本在之前的演练中已被部分写入，
                     // 或两行业务编码互换）。SQL Server 会立即抛唯一约束错误并回滚整库；这里提前检查并
                     // 给出可操作的中文错误，提示重建副本或清理目标行，避免只看到 "Cannot insert duplicate key"。
-                    validateUpdateUniqueKeys(connection, store, diff, table, progress);
+                    // 先处理成对唯一键互换（两行编码对调）：DELETE 两行再 INSERT 两行，
+                    // 否则普通 UPDATE 必然撞唯一约束。剩余行再做占用校验。
+                    Set<String> swapped = resolveUpdateUniqueKeySwaps(connection, store, diff, table, dbType,
+                            selection.isIncludeDeletes(), progress);
+                    applied += swapped.size();
+                    validateUpdateUniqueKeys(connection, store, diff, table, progress, swapped);
                     applied += syncUpdates(connection, store, diff, table, dbType, tableLimit, applied,
-                            statements, Set.of(), progress);
+                            statements, swapped, progress);
                 }
             }
             // DELETE：仅当允许删除时，按新库多出的行删除
@@ -770,11 +775,10 @@ public class DataSyncServiceImpl implements DataSyncService {
      * 其它无法自动处理的唯一键占用会直接抛错，避免静默丢数据。
      */
     private Set<String> resolveUpdateUniqueKeySwaps(Connection connection, DataRowStore store, DataDiff diff,
-                                                    TableDataDiff table, DbType dbType,
+                                                    TableDataDiff table, DbType dbType, boolean includeDeletes,
                                                     ProgressSink progress) throws SQLException {
         Set<String> handled = new LinkedHashSet<>();
-        List<UniqueKeyConflict> conflicts = table.getConflicts();
-        if (conflicts == null || conflicts.isEmpty() || dbType != DbType.SQLSERVER) {
+        if (dbType != DbType.SQLSERVER) {
             return handled;
         }
         List<RowDiff> rows = new ArrayList<>();
@@ -794,47 +798,77 @@ public class DataSyncServiceImpl implements DataSyncService {
             }
             offset += page.size();
         }
+        Map<String, RowDiff> deleteRows = new LinkedHashMap<>();
+        offset = 0;
+        while (true) {
+            List<RowDiff> page = store.read(diff.getId(), table.key(), RowChangeType.DELETE, offset, READ_PAGE_SIZE);
+            if (page == null || page.isEmpty()) {
+                break;
+            }
+            for (RowDiff row : page) {
+                if (row != null && row.getChange() == RowChangeType.DELETE) {
+                    deleteRows.put(rowKey(row), row);
+                }
+            }
+            if (page.size() < READ_PAGE_SIZE) {
+                break;
+            }
+            offset += page.size();
+        }
         if (rows.size() < 2) {
             return handled;
         }
         String qualified = DbDialect.qualify(dbType, table.getSchema(), table.getName());
         List<String> identityColumns = identityColumns(connection, dbType, table);
         boolean identityInsert = !identityColumns.isEmpty();
+        List<List<String>> uniqueKeyColumns = updateUniqueKeyColumns(connection, table);
         try {
-            for (UniqueKeyConflict conflict : conflicts) {
-                List<String> ukColumns = conflict.getColumns();
+            // 不同唯一索引对应不同的移动图；同一行可能同时属于多张图，执行时若按组逐个「先删后插」，
+            // 后一组的期望键可能仍被前一组刚插入的行占用。因此先把所有组收敛成一个 move set，
+            // 一次性全删、再一次性全插，保证跨组互换/循环也不会在中间态撞唯一键。
+            Map<String, RowDiff> moveSet = new LinkedHashMap<>();
+            for (List<String> ukColumns : uniqueKeyColumns) {
                 if (ukColumns == null || ukColumns.isEmpty()) {
                     continue;
                 }
-                for (UpdateSwap swap : findUpdateSwaps(rows, ukColumns)) {
-                    String firstKey = rowKey(swap.first());
-                    String secondKey = rowKey(swap.second());
-                    if (firstKey == null || secondKey == null
-                            || handled.contains(firstKey) || handled.contains(secondKey)) {
+                for (List<RowDiff> group : findUniqueKeyMoveGroups(connection, table, rows, ukColumns,
+                        qualified, deleteRows, includeDeletes)) {
+                    if (group.size() < 2) {
                         continue;
                     }
-                    if (identityInsert) {
-                        JdbcUtil.execute(connection, "SET IDENTITY_INSERT " + qualified + " ON");
+                    for (RowDiff row : group) {
+                        String key = rowKey(row);
+                        if (key != null && !handled.contains(key)) {
+                            moveSet.putIfAbsent(key, row);
+                        }
                     }
-                    List<String> keyColumns = keyColumns(table, swap.first());
-                    if (keyColumns.isEmpty()) {
-                        throw new IllegalStateException("表 " + table.displayName()
-                                + " 无法定位互换行的主键/唯一键列，已中止数据合并");
-                    }
-                    // 目标库可能存在第三行占用期望的唯一键（例如之前部分合并留下的多余行），
-                    // 这种不是成对互换，DELETE + INSERT 仍会撞唯一约束，必须提前给出可读错误。
-                    assertSwapNotBlocked(connection, table, swap.first(), swap.second(), ukColumns,
-                            keyColumns, qualified);
-                    assertSwapNotBlocked(connection, table, swap.second(), swap.first(), ukColumns,
-                            keyColumns, qualified);
-                    replaceRow(connection, dbType, table, swap.first(), keyColumns);
-                    replaceRow(connection, dbType, table, swap.second(), keyColumns);
-                    handled.add(firstKey);
-                    handled.add(secondKey);
-                    progress.log("表 " + table.displayName() + " 唯一键互换：" + swap.first().keyDisplay()
-                            + " <-> " + swap.second().keyDisplay() + "（已按 DELETE + INSERT 置换）");
                 }
-                // 未能成对互换、但会改动唯一键的行：占用检测，避免运行期才报错
+            }
+            if (!moveSet.isEmpty()) {
+                if (keyColumns(table, moveSet.values().iterator().next()).isEmpty()) {
+                    throw new IllegalStateException("表 " + table.displayName()
+                            + " 无法定位互换行的主键/唯一键列，已中止数据合并");
+                }
+                if (identityInsert) {
+                    JdbcUtil.execute(connection, "SET IDENTITY_INSERT " + qualified + " ON");
+                }
+                for (RowDiff row : moveSet.values()) {
+                    deleteRowByKey(connection, dbType, table, row, keyColumns(table, row));
+                }
+                for (RowDiff row : moveSet.values()) {
+                    if (row.getChange() == RowChangeType.UPDATE) {
+                        insertExpectedRow(connection, dbType, table, row);
+                        handled.add(rowKey(row));
+                    }
+                }
+                progress.log("表 " + table.displayName() + " 唯一键成组置换：" + moveSet.size()
+                        + " 行（跨组互换/循环，已按先删后插处理）");
+            }
+            for (List<String> ukColumns : uniqueKeyColumns) {
+                if (ukColumns == null || ukColumns.isEmpty()) {
+                    continue;
+                }
+                // 未能成组置换、但会改动唯一键的行：占用检测，避免运行期才报错
                 for (RowDiff row : rows) {
                     if (handled.contains(rowKey(row))) {
                         continue;
@@ -852,6 +886,51 @@ public class DataSyncServiceImpl implements DataSyncService {
             }
         }
         return handled;
+    }
+
+    /**
+     * 参与 UPDATE 置换判断的唯一键列：优先使用比对阶段检测出的冲突索引；若该表没有 INSERT 冲突，
+     * 仍需要处理「UPDATE 把唯一键改成另一行现值」的互换，此时回退到目标库的唯一索引定义。
+     */
+    private List<List<String>> updateUniqueKeyColumns(Connection connection, TableDataDiff table)
+            throws SQLException {
+        List<List<String>> columns = new ArrayList<>();
+        List<UniqueKeyConflict> conflicts = table.getConflicts();
+        if (conflicts != null) {
+            for (UniqueKeyConflict conflict : conflicts) {
+                if (conflict != null && conflict.getColumns() != null && !conflict.getColumns().isEmpty()) {
+                    columns.add(conflict.getColumns());
+                }
+            }
+        }
+        if (!columns.isEmpty()) {
+            return columns;
+        }
+        String objectName = table.getSchema() == null || table.getSchema().isEmpty()
+                ? table.getName() : table.getSchema() + "." + table.getName();
+        String sql = "SELECT i.index_id AS index_id, c.name AS column_name "
+                + "FROM sys.indexes i "
+                + "JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id "
+                + "JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id "
+                + "WHERE i.object_id = OBJECT_ID(?) AND i.is_unique = 1 AND i.is_disabled = 0 "
+                + "AND ic.is_included_column = 0 "
+                + "ORDER BY i.index_id, ic.key_ordinal";
+        Map<Integer, List<String>> byIndex = new LinkedHashMap<>();
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, objectName);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    byIndex.computeIfAbsent(rs.getInt("index_id"), key -> new ArrayList<>())
+                            .add(rs.getString("column_name"));
+                }
+            }
+        }
+        for (List<String> indexColumns : byIndex.values()) {
+            if (!indexColumns.isEmpty() && !columns.contains(indexColumns)) {
+                columns.add(indexColumns);
+            }
+        }
+        return columns;
     }
 
     /**
@@ -901,7 +980,8 @@ public class DataSyncServiceImpl implements DataSyncService {
      * "Cannot insert duplicate key" 并整库回滚；提前解释比运行期报错更可操作。</p>
      */
     private void validateUpdateUniqueKeys(Connection connection, DataRowStore store, DataDiff diff,
-                                          TableDataDiff table, ProgressSink progress) throws SQLException {
+                                          TableDataDiff table, ProgressSink progress, Set<String> handled)
+            throws SQLException {
         List<UniqueKeyConflict> conflicts = table.getConflicts();
         if (conflicts == null || conflicts.isEmpty()) {
             return;
@@ -916,6 +996,9 @@ public class DataSyncServiceImpl implements DataSyncService {
             }
             for (RowDiff row : page) {
                 if (row == null || !row.isSelected()) {
+                    continue;
+                }
+                if (handled != null && handled.contains(rowKey(row))) {
                     continue;
                 }
                 for (UniqueKeyConflict conflict : conflicts) {
@@ -960,8 +1043,154 @@ public class DataSyncServiceImpl implements DataSyncService {
         }
     }
 
-    private void replaceRow(Connection connection, DbType dbType, TableDataDiff table, RowDiff row,
-                            List<String> keyColumns) throws SQLException {
+    /**
+     * 找出「唯一键移动组」：某些 UPDATE 行会把唯一键改成另一行当前持有的值（两行互换、或多行
+     * 编码循环如 A→B→C→A）。沿 current 唯一键索引回追，能把整条移动链/环收集成组；组内行必须
+     * 整体「先全部 DELETE，再全部 INSERT」，否则任何中间状态都会撞唯一索引。
+     *
+     * <p>若某个期望键在目标库被组外的行占用，或同一键存在多余重复行，返回前会抛出可读错误，
+     * 避免运行期才得到 SQL Server 的 "Cannot insert duplicate key"。</p>
+     */
+    private List<List<RowDiff>> findUniqueKeyMoveGroups(Connection connection, TableDataDiff table,
+                                                        List<RowDiff> rows, List<String> ukColumns,
+                                                        String qualified, Map<String, RowDiff> deleteRows,
+                                                        boolean includeDeletes) throws SQLException {
+        Map<String, RowDiff> byCurrent = new HashMap<>();
+        for (RowDiff row : rows) {
+            if (row == null || !row.isSelected()) {
+                continue;
+            }
+            String current = uniqueKeyValue(row, ukColumns, false);
+            if (current != null) {
+                byCurrent.putIfAbsent(current, row);
+            }
+        }
+        Map<String, RowDiff> byDeleteCurrent = new HashMap<>();
+        if (deleteRows != null) {
+            for (RowDiff row : deleteRows.values()) {
+                if (row == null) {
+                    continue;
+                }
+                String current = uniqueKeyValue(row, ukColumns, false);
+                if (current != null) {
+                    byDeleteCurrent.putIfAbsent(current, row);
+                }
+            }
+        }
+        Set<String> grouped = new HashSet<>();
+        List<List<RowDiff>> groups = new ArrayList<>();
+        for (RowDiff row : rows) {
+            if (row == null || !row.isSelected()) {
+                continue;
+            }
+            String key = rowKey(row);
+            if (key == null || grouped.contains(key)) {
+                continue;
+            }
+            LinkedHashMap<String, RowDiff> group = new LinkedHashMap<>();
+            RowDiff cursor = row;
+            while (cursor != null) {
+                String cursorKey = rowKey(cursor);
+                String desired = uniqueKeyValue(cursor, ukColumns, true);
+                String current = uniqueKeyValue(cursor, ukColumns, false);
+                if (cursorKey == null || desired == null || desired.equals(current)) {
+                    break;
+                }
+                if (group.containsKey(cursorKey)) {
+                    break;
+                }
+                group.put(cursorKey, cursor);
+                long holders = countUniqueKeyHolders(connection, ukColumns, cursor, qualified);
+                if (holders == 0) {
+                    // 目标库没有行占用该行的期望键：它是可行链的链尾。
+                    // 仍要把该行纳入组内（随后统一删除再按期望值插入），否则它的「当前键」不会被释放，
+                    // 链上前一行写期望值时就会撞唯一键。
+                    break;
+                }
+                if (holders > 1) {
+                    throw new IllegalStateException("表 " + table.displayName() + " 行 " + cursor.keyDisplay()
+                            + " 的唯一键 " + desired + " 在目标库中共有 " + holders
+                            + " 行持有，存在多余重复行，无法通过成组置换安全写入；"
+                            + "请开启删除同步清理多余行，或人工处理后重新比对再执行");
+                }
+                RowDiff holder = byCurrent.get(desired);
+                boolean holderIsDelete = false;
+                if (holder == null) {
+                    holder = byDeleteCurrent.get(desired);
+                    holderIsDelete = holder != null;
+                }
+                if (holder == null) {
+                    // 占用者不在本次 UPDATE/DELETE 行集合内：普通更新会撞键，给出可读错误
+                    assertNoUnmanagedUniqueKeyCollision(connection, DbType.SQLSERVER, table, cursor, ukColumns,
+                            qualified);
+                    break;
+                }
+                if (holderIsDelete) {
+                    if (!includeDeletes) {
+                        throw new IllegalStateException("表 " + table.displayName() + " 行 " + cursor.keyDisplay()
+                                + " 的唯一键 " + desired + " 被一行「待删除行」占用（" + holder.keyDisplay()
+                                + "，基准库中已不存在）。当前未启用删除同步，无法腾出该唯一键；"
+                                + "请在数据合并中启用「删除同步」后重试，或人工清理目标库该行后重新比对");
+                    }
+                    // 待删除行可以随组一起删除（不重新插入），从而腾出唯一键
+                    group.put(rowKey(holder), holder);
+                    break;
+                }
+                String holderDesired = uniqueKeyValue(holder, ukColumns, true);
+                String holderCurrent = uniqueKeyValue(holder, ukColumns, false);
+                if (holderDesired == null || holderDesired.equals(holderCurrent)) {
+                    // 持有者本身不移动唯一键：无法通过成组置换腾出该键
+                    assertNoUnmanagedUniqueKeyCollision(connection, DbType.SQLSERVER, table, cursor, ukColumns,
+                            qualified);
+                    break;
+                }
+                cursor = holder;
+            }
+            if (group.size() >= 2) {
+                groups.add(new ArrayList<>(group.values()));
+                grouped.addAll(group.keySet());
+            }
+        }
+        return groups;
+    }
+
+    /** 目标库中持有该行「期望唯一键值」的行数（不含本行未删除前的状态）。 */
+    private long countUniqueKeyHolders(Connection connection, List<String> ukColumns, RowDiff row,
+                                       String qualified) throws SQLException {
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM ").append(qualified).append(" WHERE ");
+        for (int i = 0; i < ukColumns.size(); i++) {
+            if (i > 0) {
+                sql.append(" AND ");
+            }
+            sql.append(DbDialect.quote(DbType.SQLSERVER, ukColumns.get(i))).append(" = ?");
+        }
+        try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+            int index = 1;
+            for (String column : ukColumns) {
+                SyncSupport.bind(statement, index++, changeValue(row, column, true));
+            }
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : 0;
+            }
+        }
+    }
+
+    /**
+     * 成对互换：必须先删除两行，再插入两行的期望值。
+     *
+     * <p>若像普通更新那样「删除 A → 插入 A → 删除 B → 插入 B」，插入 A 时 B 仍持有 A 的期望唯一键，
+     * 会立即触发唯一约束错误，即使这两行本质上是可安全互换的。</p>
+     */
+    private void replaceSwapPair(Connection connection, DbType dbType, TableDataDiff table, UpdateSwap swap,
+                                 List<String> keyColumns) throws SQLException {
+        deleteRowByKey(connection, dbType, table, swap.first(), keyColumns);
+        deleteRowByKey(connection, dbType, table, swap.second(), keyColumns);
+        insertExpectedRow(connection, dbType, table, swap.first());
+        insertExpectedRow(connection, dbType, table, swap.second());
+    }
+
+    private void deleteRowByKey(Connection connection, DbType dbType, TableDataDiff table, RowDiff row,
+                                List<String> keyColumns) throws SQLException {
         String qualified = DbDialect.qualify(dbType, table.getSchema(), table.getName());
         try (PreparedStatement delete = connection.prepareStatement(deleteSql(dbType, qualified, keyColumns))) {
             int index = 1;
@@ -974,6 +1203,11 @@ public class DataSyncServiceImpl implements DataSyncService {
                         + " 置换前删除影响 " + deleted + " 行（预期 1 行），目标库数据可能已变化，请重新比对后再执行");
             }
         }
+    }
+
+    private void insertExpectedRow(Connection connection, DbType dbType, TableDataDiff table, RowDiff row)
+            throws SQLException {
+        String qualified = DbDialect.qualify(dbType, table.getSchema(), table.getName());
         Map<String, String> values = row.getOldRow();
         if (values == null || values.isEmpty()) {
             throw new IllegalStateException("表 " + table.displayName() + " 行 " + row.keyDisplay()
@@ -1057,7 +1291,7 @@ public class DataSyncServiceImpl implements DataSyncService {
         return builder.toString();
     }
 
-    private static String changeValue(RowDiff row, String column, boolean desired) {
+    static String changeValue(RowDiff row, String column, boolean desired) {
         List<ColumnValueChange> changes = row.getChanges();
         if (changes != null) {
             for (ColumnValueChange change : changes) {
@@ -1067,8 +1301,13 @@ public class DataSyncServiceImpl implements DataSyncService {
                 }
             }
         }
-        String value = lookup(row.getNewRow(), column);
-        return value != null ? value : lookup(row.getOldRow(), column);
+        // 行镜像方向：oldRow = 旧库（基准/期望），newRow = 新库（待升级/当前）；
+        // 而 changes 的方向相反：oldValue = 新库当前值，newValue = 旧库期望值（见 DataDiffService 类注释）。
+        String value = desired ? lookup(row.getOldRow(), column) : lookup(row.getNewRow(), column);
+        if (value != null) {
+            return value;
+        }
+        return desired ? lookup(row.getNewRow(), column) : lookup(row.getOldRow(), column);
     }
 
     private static String rowKey(RowDiff row) {
