@@ -36,26 +36,31 @@ $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dist = Join-Path $root 'dist'
-$jdk = 'C:\env\java\jdk17'
-if (-not (Test-Path (Join-Path $jdk 'bin\java.exe'))) {
-    # 兜底：从 PATH / JAVA_HOME 找 Java 17+
-    $candidates = @()
-    if ($env:JAVA_HOME) { $candidates += (Join-Path $env:JAVA_HOME 'bin\java.exe') }
+$jdk = ''
+# 依次探测常见 JDK 17+ 位置（不再写死单个路径，换机器/换盘符也能找到）
+$candidates = @()
+if ($env:JAVA_HOME) { $candidates += (Join-Path $env:JAVA_HOME 'bin\java.exe') }
+$candidates += @(
+    'C:\env\java\jdk17\bin\java.exe',
+    'C:\env\java\java17\bin\java.exe',
+    'C:\Program Files\Java\jdk-17\bin\java.exe',
+    'C:\Program Files\Eclipse Adoptium\jdk-17\bin\java.exe'
+)
+foreach ($drive in @('C:', 'D:', 'E:', 'F:', 'G:')) {
     $candidates += @(
-        'C:\Program Files\Java\jdk-17\bin\java.exe',
-        'C:\Program Files\Eclipse Adoptium\jdk-17\bin\java.exe'
+        "$drive\env\java\jdk17\bin\java.exe",
+        "$drive\env\java\java17\bin\java.exe"
     )
-    foreach ($c in $candidates) {
-        if (Test-Path $c) {
-            $verLine = (& $c -version 2>&1 | Select-Object -First 1 | Out-String)
-            if ($verLine -match 'version "(\d+)') {
-                if ([int]$Matches[1] -ge 17) { $jdk = Split-Path -Parent (Split-Path -Parent $c); break }
-            }
-        }
+}
+foreach ($c in $candidates) {
+    if (-not (Test-Path $c)) { continue }
+    $verLine = (& $c -version 2>&1 | Select-Object -First 1 | Out-String)
+    if ($verLine -match 'version "(\d+)') {
+        if ([int]$Matches[1] -ge 17) { $jdk = Split-Path -Parent (Split-Path -Parent $c); break }
     }
-    if (-not (Test-Path (Join-Path $jdk 'bin\java.exe'))) {
-        throw "找不到 Java 17+（JDK）。请设置 JAVA_HOME 指向 JDK 17+，或修改本脚本中的 `$jdk 变量。"
-    }
+}
+if (-not $jdk -or -not (Test-Path (Join-Path $jdk 'bin\java.exe'))) {
+    throw "找不到 Java 17+（JDK）。请设置 JAVA_HOME 指向 JDK 17+，或修改本脚本中的 `$jdk 变量。"
 }
 
 $env:JAVA_HOME = $jdk
