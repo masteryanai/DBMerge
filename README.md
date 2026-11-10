@@ -77,11 +77,11 @@
 $env:JAVA_HOME = 'C:\env\java\jdk17'
 mvn -o clean package
 
-# 运行（默认端口 8090，仅监听 127.0.0.1）
+# 运行（默认端口 15050，仅监听 127.0.0.1）
 java -Dfile.encoding=UTF-8 -jar target\dbmerge.jar
 
 # 浏览器访问
-http://127.0.0.1:8090/
+http://127.0.0.1:15050/
 ```
 
 首次启动会自动创建 `./data` 目录、生成密码密钥，并按 `application.yml` 中的 `dbmerge.seed-profiles` 初始化两条连接（默认已带好现场的两套 SQL Server 连接，可在「连接管理」中修改）。
@@ -218,7 +218,7 @@ dist\
 
 ```yaml
 server:
-  port: 8090
+  port: 15050
   address: 127.0.0.1
 
 dbmerge:
@@ -235,7 +235,7 @@ dbmerge:
   seed-profiles: [...]              # 首次启动初始化的连接（可选）
 ```
 
-生产部署时建议：把 `protected-databases` 设为你所有不可变库；把 `data-dir` 指向受控目录；不要让 8090 端口暴露到公网（当前仅监听 127.0.0.1）。
+生产部署时建议：把 `protected-databases` 设为你所有不可变库；把 `data-dir` 指向受控目录；不要让 15050 端口暴露到公网（当前仅监听 127.0.0.1）。
 
 ---
 
@@ -451,8 +451,8 @@ data/
 **Q：比对很慢/内存占用高？**
 结构采集为逐表读取元数据，全库 1500 对象约 20~60 秒；数据比对为流式逐行比对+落盘，内存只保留预览。可在「任务中心」查看进度并取消。
 
-**Q：8090 被占用？**
-修改 `application.yml` 的 `server.port` 后重新打包，或启动时 `--server.port=8091`。
+**Q：15050 被占用？**
+修改 `application.yml` 的 `server.port` 后重新打包，或启动时 `--server.port=15051`。
 
 **Q：怎么切暗色主题 / 紧凑模式 / 英文？**
 顶栏右侧三枚开关：月亮/太阳（主题）、滑杆（密度）、中/EN（语言）；选择会记住（localStorage），刷新和重开浏览器都保留，已打开的标签页也会即时同步。

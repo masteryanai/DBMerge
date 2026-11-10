@@ -14,7 +14,7 @@ rem  - 不想自动打开浏览器时先执行： set DBMERGE_NO_BROWSER=1
 rem ============================================================
 
 set "APP_JAR=dbmerge.jar"
-set "APP_PORT=8090"
+set "APP_PORT=15050"
 set "JAVA_EXE="
 set "VER="
 set "MAJOR="

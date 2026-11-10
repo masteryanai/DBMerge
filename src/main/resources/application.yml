@@ -1,5 +1,5 @@
 server:
-  port: 8090
+  port: 15050
   address: 127.0.0.1
   servlet:
     encoding:
