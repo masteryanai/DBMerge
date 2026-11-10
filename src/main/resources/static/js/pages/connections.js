@@ -55,7 +55,7 @@
     }
 
     /* 从卡片上的 data-* 还原一个「轻量连接对象」，交给 DBM.profileLabel 统一输出
-     * 形如「[旧] scc（升级前 · 基准） · SQL Server」的标签，避免各页面自行拼字符串。 */
+     * 形如「[旧] ERP_OLD（升级前 · 基准） · SQL Server」的标签，避免各页面自行拼字符串。 */
     function profileOf(card) {
         if (!card) {
             return null;

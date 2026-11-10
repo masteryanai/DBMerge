@@ -5591,3 +5591,18 @@ a.btn--ghost, a.btn--ghost:visited { color: var(--text); }
     margin-right: 14px;
     margin-left: 14px;
 }
+/* ---- 仪表盘：紧凑单屏（2026-11 改版） ---- */
+.dash-main .page-head { margin-bottom: 12px; }
+.dash-main .stats--compact { gap: 10px; }
+.stats--compact .stat { padding: 10px 13px; }
+.stats--compact .stat__label { font-size: 12px; }
+.stats--compact .stat__value { font-size: 21px; line-height: 1.15; margin-top: 0; }
+.stats--compact .stat__hint { font-size: 11px; margin-top: 2px; }
+.dash-main .split { margin-top: 14px; }
+.dash-main .split--wide { grid-template-columns: minmax(0, 1fr) 420px; align-items: start; }
+.dash-main .card + .card { margin-top: 12px; }
+.dash-main .card__head { min-height: 42px; padding-top: 8px; padding-bottom: 8px; }
+.dash-main .table-wrap { max-height: 196px; overflow: auto; }
+.dash-main .empty { padding: 18px 12px; }
+.dash-main .empty__icon { width: 34px; height: 34px; margin-bottom: 6px; }
+.dash-main .pane-sticky { position: static; top: auto; }

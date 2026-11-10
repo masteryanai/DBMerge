@@ -650,7 +650,7 @@
                 </ol>
                 <div class="alert alert--info mt-16"><i class="bi bi-shield-check"></i><div class="alert__body">
                     <div class="alert__title">安全边界</div>
-                    基准库永远只读；所有写入只发生在你指定的待升级库；正式旧库（scc）只能通过导出的脚本由 DBA 手工执行。
+                    基准库永远只读；所有写入只发生在你指定的待升级库；正式旧库只能通过导出的脚本由 DBA 手工执行。
                 </div></div>`,
             confirmText: '知道了',
             cancelText: '',

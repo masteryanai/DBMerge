@@ -27,7 +27,7 @@
         <div class="alert__body">
             <div class="alert__title">安全规则</div>
             类型为「正式旧库」的连接在 JDBC 层被强制包装为只读代理，任何 DDL / DML 在发出前即被拦截；
-            正式旧库会强制打开只读开关且不可关闭；只有「旧库副本」连接允许在界面执行合并演练。受保护数据库（如 scc）同样拒绝一切写入。
+            正式旧库会强制打开只读开关且不可关闭；只有「旧库副本」连接允许在界面执行合并演练。受保护数据库（如生产正式库）同样拒绝一切写入。
         </div>
     </div>
 
@@ -119,7 +119,7 @@
             <div class="form-grid form-grid--two">
                 <div class="field">
                     <label class="field__label" for="fName">连接名称<span class="req">*</span></label>
-                    <input class="input" id="fName" name="name" maxlength="60" placeholder="例如：新数据库 scc_2" autocomplete="off">
+                    <input class="input" id="fName" name="name" maxlength="60" placeholder="例如：升级后的新库" autocomplete="off">
                     <div class="field__hint">用于在列表与比对页面中识别该连接。</div>
                 </div>
                 <div class="field">
@@ -148,7 +148,7 @@
                 </div>
                 <div class="field">
                     <label class="field__label" for="fDatabase">数据库名<span class="req">*</span></label>
-                    <input class="input" id="fDatabase" name="database" maxlength="128" placeholder="例如：scc_2">
+                    <input class="input" id="fDatabase" name="database" maxlength="128" placeholder="例如：ERP_NEW">
                 </div>
 
                 <div class="field">
@@ -196,7 +196,7 @@
                         <div class="field">
                             <label class="field__label" for="fCopiedDatabase">副本对应的源库名</label>
                             <input class="input" id="fCopiedDatabase" name="copiedDatabase" maxlength="128"
-                                   placeholder="例如：scc">
+                                   placeholder="例如：ERP_OLD">
                             <div class="field__hint">一般与数据库名相同，留空也没关系。</div>
                         </div>
                     </div>

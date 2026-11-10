@@ -41,7 +41,7 @@
                 <div class="flex-row">
                     <i class="bi bi-3-circle-fill text-brand"></i>
                     <div><span class="fw-600">备份与复制库：</span>
-                        <span class="muted">支持把新库备份为带时间戳的副本，写操作只发生在你明确指定的目标库，绝不使用 scc 作为写入目标。</span>
+                        <span class="muted">支持把新库备份为带时间戳的副本，写操作只发生在你明确指定的目标库，绝不会写入受保护的正式库。</span>
                     </div>
                 </div>
                 <div class="flex-row">
@@ -85,7 +85,7 @@
                     <div class="alert__body">
                         <div class="alert__title">第三重：目标库守卫（DatabaseGuard）</div>
                         写操作只能通过 <span class="mono">openWritable / openWritableAs</span> 打开目标连接；
-                        旧库、只读连接、受保护数据库（如 <span class="mono">scc</span>）以及未指定目标库的请求都会被拒绝。
+                        旧库、只读连接、受保护数据库（如生产正式库）以及未指定目标库的请求都会被拒绝。
                     </div>
                 </div>
             </div>
@@ -218,7 +218,7 @@
         </div>
         <div class="card__foot">
             <span class="fs-11 muted"><i class="bi bi-info-circle"></i>
-                当前环境已在 SQL Server 2022（scc / scc_2）上验证；其它数据库的差异能力取决于对应方言实现。
+                SQL Server 2022 已完成端到端验证；其它数据库的差异能力取决于对应方言实现。
             </span>
         </div>
     </div>
@@ -237,12 +237,12 @@
                 </tr>
                 </thead>
                 <tbody>
-                <tr><td class="fw-600">旧库 / 源库（OLD）</td><td class="muted">升级前的数据库（scc），在本工具中永远只读，只做 SELECT 与元数据查询。</td></tr>
-                <tr><td class="fw-600">新库 / 目标库（NEW）</td><td class="muted">升级后的数据库（scc_2），结构或数据写操作只能指向这类目标或你显式指定的库。</td></tr>
+                <tr><td class="fw-600">旧库 / 源库（OLD）</td><td class="muted">升级前的数据库，在本工具中永远只读，只做 SELECT 与元数据查询。</td></tr>
+                <tr><td class="fw-600">新库 / 目标库（NEW）</td><td class="muted">升级后的数据库，结构或数据写操作只能指向这类目标或你显式指定的库。</td></tr>
                 <tr><td class="fw-600">快照（Snapshot）</td><td class="muted">某一时刻从数据库读取到的表结构集合，保存为本地 JSON，用于后续比对与留档。</td></tr>
                 <tr><td class="fw-600">结构比对</td><td class="muted">比较两个快照的表、列、索引、主键、默认值等差异，输出新增 / 删除 / 修改清单与 DDL 脚本。</td></tr>
                 <tr><td class="fw-600">数据比对</td><td class="muted">按主键逐表比较两侧行数据，统计新增 / 删除 / 修改行，并生成同步语句。</td></tr>
-                <tr><td class="fw-600">受保护数据库</td><td class="muted">配置在 protected-databases 中的库（如 scc），任何写入都会被直接拒绝。</td></tr>
+                <tr><td class="fw-600">受保护数据库</td><td class="muted">配置在 protected-databases 中的库（如生产正式库），任何写入都会被直接拒绝。</td></tr>
                 <tr><td class="fw-600">只读代理</td><td class="muted">包装 JDBC 连接、在数据库驱动层阻止写入的安全组件。</td></tr>
                 <tr><td class="fw-600">审计日志（JSONL）</td><td class="muted">按天追加的本地日志文件，每行一个 JSON 事件，记录放行 / 拦截 / 失败等安全相关动作。</td></tr>
                 <tr><td class="fw-600">任务（Job）</td><td class="muted">后台线程执行的比对 / 导出 / 备份操作，可在任务中心查看进度与日志，运行中可取消。</td></tr>

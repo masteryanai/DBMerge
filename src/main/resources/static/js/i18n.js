@@ -52,7 +52,7 @@
  *      覆盖无法穷举的「数字 + 单位 / 时间 / 角色标签」拼接文本，例如
  *      「0 份历史快照」->「0 historical snapshots」、
  *      「更新于 03:34:11 · 共 0 条任务 · 每 2 秒自动刷新」、
- *      「方式=COPY」->「Method=COPY」、「scc（旧库 · 待升级）」等。
+ *      「方式=COPY」->「Method=COPY」、「ERP_OLD（旧库 · 待升级）」等。
  *      动态译文与字典译文一样记录原文，切回中文时精确还原。
  *
  * data-no-i18n 保留原文
@@ -442,10 +442,10 @@
         '按级别筛选': 'Filter by level',
         '按状态筛选': 'Filter by status',
         '请选择审计文件…': 'Select an audit file…',
-        '例如：scc': 'e.g. scc',
-        '例如：scc_2': 'e.g. scc_2',
-        '例如：新数据库 scc_2': 'e.g. new database scc_2',
-        '例如 scc_copy_20261030': 'e.g. scc_copy_20261030',
+        '例如：ERP_OLD': 'e.g. ERP_OLD',
+        '例如：ERP_NEW': 'e.g. ERP_NEW',
+        '例如：升级后的新库': 'e.g. new database after upgrade',
+        '例如 erp_copy_20261030': 'e.g. erp_copy_20261030',
         '127.0.0.1 或实例名': '127.0.0.1 or instance name',
         '留空 = 保留原密码': 'Leave blank = keep current password',
         '留空使用默认端口': 'Leave blank to use the default port',
@@ -646,8 +646,8 @@
         '试试清空搜索关键字或切换到「全部」。': 'Try clearing the search keyword or switching to All.',
         '试试清空关键字、切换级别为「全部」或选择另一个审计文件。': 'Try clearing the keyword, switching level to All, or choosing another audit file.',
         '「旧」= 源数据库，工具内强制只读；「新」= 升级后的目标库。': '"Old" = the source database, forced read-only in this tool; "New" = the upgraded target database.',
-        '升级前的数据库（scc），在本工具中永远只读，只做 SELECT 与元数据查询。': 'The pre-upgrade database (scc) is always read-only in this tool; only SELECT and metadata queries are made.',
-        '升级后的数据库（scc_2），结构或数据写操作只能指向这类目标或你显式指定的库。': 'The upgraded database (scc_2): schema or data writes only target this kind of database or a database you explicitly choose.',
+        '升级前的数据库，在本工具中永远只读，只做 SELECT 与元数据查询。': 'The pre-upgrade database is always read-only in this tool; only SELECT and metadata queries are made.',
+        '升级后的数据库，结构或数据写操作只能指向这类目标或你显式指定的库。': 'The upgraded database: schema or data writes only target this kind of database or a database you explicitly choose.',
         '某一时刻从数据库读取到的表结构集合，保存为本地 JSON，用于后续比对与留档。': 'A snapshot of table structures read from a database at a point in time, saved as local JSON for later comparison and records.',
         '基准库 = 升级后的新库（期望状态）；待升级库 = 旧库或旧库副本。': 'Baseline DB = the upgraded new database (expected state); Target DB = the old database or an old DB copy.',
         '按主键逐表比较两侧行数据，统计新增 / 删除 / 修改行，并生成同步语句。': 'Compare rows table by table by primary key, count inserted / deleted / modified rows, and generate sync statements.',
@@ -891,7 +891,7 @@
         '维护旧数据库（源库，只读）与新数据库（目标库）的连接配置。密码使用本地密钥加密后保存在': 'Manage connection profiles for the old database (source, read-only) and the new database (target). Passwords are encrypted with a local key and stored in',
         '中，页面上只显示打码密码，明文永不回显。': '; only masked passwords are shown, and plaintext is never displayed.',
         '安全规则': 'Security rules',
-        '类型为「正式旧库」的连接在 JDBC 层被强制包装为只读代理，任何 DDL / DML 在发出前即被拦截； 正式旧库会强制打开只读开关且不可关闭；只有「旧库副本」连接允许在界面执行合并演练。受保护数据库（如 scc）同样拒绝一切写入。': 'Connections of type "Production old DB" are force-wrapped as read-only proxies at the JDBC layer; any DDL / DML is blocked before it is issued. Production old DB connections always have read-only enforced and cannot be turned off; only "Old DB copy" connections can run merge rehearsals in the UI. Protected databases (such as scc) likewise reject all writes.',
+        '类型为「正式旧库」的连接在 JDBC 层被强制包装为只读代理，任何 DDL / DML 在发出前即被拦截； 正式旧库会强制打开只读开关且不可关闭；只有「旧库副本」连接允许在界面执行合并演练。受保护数据库（如生产正式库）同样拒绝一切写入。': 'Connections of type "Production old DB" are force-wrapped as read-only proxies at the JDBC layer; any DDL / DML is blocked before it is issued. Production old DB connections always have read-only enforced and cannot be turned off; only "Old DB copy" connections can run merge rehearsals in the UI. Protected databases (such as a production database) likewise reject all writes.',
         '正式旧库（升级目标）': 'Production old DB (to be upgraded)',
         '正式旧库': 'Production old DB',
         '升级后新库（增量基准）': 'New DB after upgrade (incremental baseline)',
@@ -934,7 +934,6 @@
         '， 基准库选升级后的新库，即可逐项审阅差异；确认无误后到「合并向导」在副本上执行合并并导出正式脚本。': ' with the upgraded new database as the baseline to review differences item by item. When everything looks right, go to Merge Wizard, merge on the copy and export the production script.',
         '结果 / 说明': 'Result / Notes',
         /* ---- 仪表盘页 · 页面说明、统计卡提示与快捷操作 ---- */
-        '旧数据库（scc）与新数据库（scc_2）的比对总览。本工具对旧库只读， 所有写入只会发生在你明确指定的新库或备份库中。': 'Overview comparing the old database (scc) with the new database (scc_2). The tool only reads the old database; all writes happen only in the new or backup database you explicitly assign.',
         '备份 / 复制库': 'Backup / Copy DB',
         '写操作一律先经安全校验': 'All writes go through security checks first',
         /* ---- 数据比对页 · 页面说明、方向提示、空态与同步选项 ---- */
@@ -990,7 +989,7 @@
         '先抓取两侧的表结构快照，逐表对比表、列、索引、主键、默认值与注释，输出新增 / 删除 / 修改清单。': 'It first captures schema snapshots on both sides, then compares tables, columns, indexes, primary keys, defaults and comments table by table, producing added / removed / modified lists.',
         '生成可审阅脚本：': 'Generate reviewable scripts:',
         '结构差异会生成 DDL 脚本，数据差异会生成按主键匹配的同步语句；脚本保存在本地数据目录，执行前可逐条检查。': 'Schema differences produce DDL scripts and data differences produce sync statements matched by primary key; scripts are stored in the local data directory and can be reviewed statement by statement before execution.',
-        '支持把新库备份为带时间戳的副本，写操作只发生在你明确指定的目标库，绝不使用 scc 作为写入目标。': 'It can back up the new database as a timestamped copy; writes happen only in the target database you explicitly assign, and scc is never used as a write target.',
+        '支持把新库备份为带时间戳的副本，写操作只发生在你明确指定的目标库，绝不会写入受保护的正式库。': 'It can back up the new database as a timestamped copy; writes happen only in the target database you explicitly assign, and protected production databases are never written to.',
         '全程可追溯：': 'Fully traceable:',
         '每一次只读连接、写入放行、安全拦截都写入本地审计日志（JSONL），可在「审计与安全」页面查看。': 'Every read-only connection, write approval and security block is written to the local audit log (JSONL) and can be viewed on the Audit & Security page.',
         '本工具自身不创建任何表；元数据与结果文件仅保存在本地数据目录。': 'The tool itself creates no tables; metadata and result files are stored only in the local data directory.',
@@ -1024,11 +1023,11 @@
         '结构读取': 'Schema read',
         'DDL 生成': 'DDL generation',
         '备份 / 复制': 'Backup / copy',
-        '当前环境已在 SQL Server 2022（scc / scc_2）上验证；其它数据库的差异能力取决于对应方言实现。': 'The current environment has been validated on SQL Server 2022 (scc / scc_2); diff support for other databases depends on the corresponding dialect implementation.',
+        '当前环境已在 SQL Server 2022 上完成端到端验证；其它数据库的差异能力取决于对应方言实现。': 'The current environment has been validated end-to-end on SQL Server 2022; diff support for other databases depends on the corresponding dialect implementation.',
         '术语': 'Term',
         '快照（Snapshot）': 'Snapshot',
         '比较两个快照的表、列、索引、主键、默认值等差异，输出新增 / 删除 / 修改清单与 DDL 脚本。': 'Compares two snapshots\' tables, columns, indexes, primary keys, defaults and more, producing added / removed / modified lists and a DDL script.',
-        '配置在 protected-databases 中的库（如 scc），任何写入都会被直接拒绝。': 'Databases configured in protected-databases (such as scc) reject any write immediately.',
+        '配置在 protected-databases 中的库（如生产正式库），任何写入都会被直接拒绝。': 'Databases configured in protected-databases (such as a production database) reject any write immediately.',
         '包装 JDBC 连接、在数据库驱动层阻止写入的安全组件。': 'A security component that wraps the JDBC connection and blocks writes at the database driver level.',
         '审计日志（JSONL）': 'Audit log (JSONL)',
         '按天追加的本地日志文件，每行一个 JSON 事件，记录放行 / 拦截 / 失败等安全相关动作。': 'A local append-only daily log file with one JSON event per line, recording security-related actions such as approvals / blocks / failures.',
@@ -1203,8 +1202,7 @@
         /* ---- 审计/清理/耗时等既有页面残留 ---- */
         '查看': 'View',
         '名称 / 说明': 'Name / Description',
-        '还原目标服务器（master 维护连接，当前库=scc_2）': 'Restore target server (master maintenance connection, current DB=scc_2)',
-        '还原目标服务器（master 维护连接，当前库=scc）': 'Restore target server (master maintenance connection, current DB=scc)',
+        '还原目标服务器（master 维护连接）': 'Restore target server (master maintenance connection)',
         '备份源服务器（BACKUP DATABASE ... WITH COPY_ONLY，只读语义）': 'Backup source server (BACKUP DATABASE ... WITH COPY_ONLY, read-only semantics)',
         '连接配置已从本地元数据中删除，业务数据库未发生任何变化': 'Connection profile removed from local metadata; no business database was changed',
         '仅删除 · 不同步': 'deletes only · not synced',

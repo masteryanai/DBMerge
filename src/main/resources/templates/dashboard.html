@@ -2,15 +2,11 @@
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org"
       th:replace="~{fragments/layout :: page('仪表盘','dashboard',~{::main})}">
 <body>
-<main>
+<main class="dash-main">
 
     <div class="page-head">
         <div class="page-head__main">
             <h1><i class="bi bi-grid-1x2"></i>仪表盘</h1>
-            <p class="page-head__desc">
-                旧数据库（scc）与新数据库（scc_2）的比对总览。本工具对旧库只读，
-                所有写入只会发生在你明确指定的新库或备份库中。
-            </p>
         </div>
         <div class="page-head__actions">
             <a class="btn btn--ghost" th:href="@{/connections}"><i class="bi bi-plug"></i>连接管理</a>
@@ -18,12 +14,12 @@
         </div>
     </div>
 
-    <div class="stats">
+    <div class="stats stats--compact">
         <div class="stat stat--brand">
             <div class="stat__icon"><i class="bi bi-plug"></i></div>
             <div class="stat__label">连接配置</div>
             <div class="stat__value" th:text="${stats.connections}">0</div>
-            <div class="stat__hint">旧库 / 新库 / 其它</div>
+            <div class="stat__hint">源库 / 目标库 / 其它</div>
         </div>
         <div class="stat">
             <div class="stat__icon"><i class="bi bi-diagram-3"></i></div>
@@ -155,65 +151,6 @@
                 </div>
             </div>
 
-            <div class="card">
-                <div class="card__head">
-                    <div class="card__title"><i class="bi bi-activity"></i>最近任务</div>
-                    <div class="card__tools">
-                        <a class="btn btn--sm btn--ghost" th:href="@{/jobs}"><i class="bi bi-arrow-right"></i>任务中心</a>
-                    </div>
-                </div>
-                <div class="card__body--flush">
-                    <div class="empty" th:classappend="${#lists.isEmpty(jobs)} ? '' : 'hidden'" id="dashboardJobsEmpty">
-                        <div class="empty__icon"><i class="bi bi-inbox"></i></div>
-                        <div class="empty__title">暂无任务记录</div>
-                        <div class="empty__desc">无论比对、导出还是备份，执行中的进度都会显示在这里。</div>
-                        <div class="empty__desc">触发一次比对或脚本导出后，这里会每 5 秒自动刷新进度。</div>
-                        <a class="btn btn--soft btn--sm mt-12" th:href="@{/schema}"><i class="bi bi-bezier2"></i>去做一次结构比对</a>
-                    </div>
-                    <div class="table-wrap" th:classappend="${#lists.isEmpty(jobs)} ? 'hidden' : ''" id="dashboardJobsWrap">
-                        <table class="table table--dense">
-                            <thead>
-                            <tr>
-                                <th>任务</th>
-                                <th>状态</th>
-                                <th style="min-width: 110px;">进度</th>
-                                <th class="num">耗时</th>
-                                <th>时间</th>
-                            </tr>
-                            </thead>
-                            <tbody id="dashboardJobsBody">
-                            <tr th:each="j : ${jobs}" class="js-dash-job" style="cursor: pointer;"
-                                th:attr="data-id=${j.id}">
-                                <td>
-                                    <div class="fw-600 ellipsis" style="max-width: 250px;"
-                                         th:title="${j.title}" th:text="${j.title}">任务</div>
-                                    <div class="fs-11 muted" th:text="${j.typeLabel}">类型</div>
-                                </td>
-                                <td><span class="badge" th:classappend="${j.statusClass}" th:text="${j.statusLabel}">状态</span></td>
-                                <td>
-                                    <div class="job-progress-row">
-                                        <div class="progress">
-                                            <div class="progress__bar" th:style="'width: ' + ${j.percent} + '%'"></div>
-                                        </div>
-                                        <span class="job-progress-row__pct" th:text="${j.percent} + '%'">0%</span>
-                                    </div>
-                                </td>
-                                <td class="num nowrap" th:text="${j.durationText}">—</td>
-                                <td class="fs-12 muted nowrap" th:title="${j.createdAtText}"
-                                    th:text="${j.createdAtText != null and #strings.length(j.createdAtText) >= 16
-                                        ? #strings.substring(j.createdAtText, 5, 16)
-                                        : (j.createdAtText != null ? j.createdAtText : '—')}">—</td>
-                            </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                <div class="card__foot">
-                    <span class="fs-11 muted" id="dashboardJobsUpdated">最近任务每 5 秒自动刷新</span>
-                    <span class="spacer"></span>
-                    <a class="btn btn--sm btn--ghost" th:href="@{/jobs}">查看全部任务</a>
-                </div>
-            </div>
         </div>
 
         <div class="pane-sticky">
@@ -273,8 +210,6 @@
         </div>
     </div>
 
-    <!-- defer：页面脚本先于 app.js 出现在 DOM 中，必须延后到文档解析完成（app.js 之后）再执行 -->
-    <script defer th:src="@{/js/pages/dashboard.js}"></script>
 </main>
 </body>
 </html>
