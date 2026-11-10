@@ -46,10 +46,11 @@ dbmerge:
     - ".*_ARC$"
     - ".*JOURNAL.*"
     - ".*_HISTORY$"
-  # Databases that must never be written to, ever. The guard refuses any DDL/DML
-  # whose resolved target database name matches one of these entries.
-  protected-databases:
-    - scc
+  # Databases that must never be written to, ever. Empty by default: add the
+  # production database names you want hard-protected here, one per line, e.g.
+  #   protected-databases:
+  #     - YOUR_PROD_DB
+  protected-databases: []
   # Extra safety: refuse to run sync/DDL when the target connection is marked
   # read-only in its profile.
   require-writable-target: true
@@ -60,30 +61,9 @@ dbmerge:
   # Abort a job that runs longer than this.
   job-timeout-minutes: 120
 
-  # Connection profiles created on the very first start only (profiles.json
-  # absent). The passwords below are encrypted immediately with secret.key and
-  # are never written to disk in plaintext by the tool.
-  seed-profiles:
-    - name: "scc（旧库 · 待升级）"
-      role: OLD
-      db-type: SQLSERVER
-      host: localhost
-      port: 1433
-      database: scc
-      username: scc
-      password: "Director3"
-      read-only: true
-      remark: "旧库：工具内永远只读；建议先复制成副本，在副本上演练升级"
-    - name: "scc_2（新库 · 基准/升级后）"
-      role: NEW
-      db-type: SQLSERVER
-      host: localhost
-      port: 1433
-      database: scc_2
-      username: scc
-      password: "Director3"
-      read-only: false
-      remark: "升级后的新库：结构/数据比对的基准（期望状态）"
+  # Connections are created by operators on the connection page. The tool
+  # intentionally starts with an empty connection list so it can be used for any
+  # database pair; password setup happens in the UI and is stored encrypted.
 
 logging:
   level:

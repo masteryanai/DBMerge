@@ -5606,3 +5606,33 @@ a.btn--ghost, a.btn--ghost:visited { color: var(--text); }
 .dash-main .empty { padding: 18px 12px; }
 .dash-main .empty__icon { width: 34px; height: 34px; margin-bottom: 6px; }
 .dash-main .pane-sticky { position: static; top: auto; }
+
+/* ---- 仪表盘：左右两列等高填充，底部对齐（2026-11 用户反馈） ---- */
+.dash-main { display: flex; flex-direction: column; min-height: calc(100vh - 40px); }
+.dash-main > .split { flex: 1 1 auto; min-height: 0; }
+.dash-main .split--wide { align-items: stretch; }
+.dash-main .split--wide > div { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.dash-main .split--wide > div > .card {
+    flex: 1 1 0;
+    min-height: 0;
+    margin-top: 0;
+    display: flex;
+    flex-direction: column;
+}
+.dash-main .card__body--flush { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.dash-main .card__body--flush > .table-wrap,
+.dash-main .card__body--flush > .obj-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+}
+.dash-main .card__body--flush > .empty { flex: 1 1 auto; min-height: 0; justify-content: center; }
+
+/* 连接表单：连接方式切换 */
+.conn-mode { margin-bottom: 12px; }
+@media (max-width: 1180px) {
+    .dash-main { min-height: 0; }
+    .dash-main > .split { flex: 0 0 auto; }
+    .dash-main .split--wide > div > .card { flex: 0 0 auto; }
+}

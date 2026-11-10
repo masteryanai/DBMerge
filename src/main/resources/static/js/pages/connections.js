@@ -118,6 +118,44 @@
         formEl.querySelector('#fOracleSidField').classList.toggle('hidden', !oracle);
     }
 
+    var connMode = 'host';
+
+    function syncConnMode() {
+        var seg = formEl.querySelector('#fConnMode');
+        if (!seg) {
+            return;
+        }
+        Array.prototype.forEach.call(seg.querySelectorAll('.segmented__item'), function (item) {
+            item.classList.toggle('is-active', item.getAttribute('data-mode') === connMode);
+        });
+        Array.prototype.forEach.call(formEl.querySelectorAll('.js-host-field'), function (field) {
+            field.classList.toggle('hidden', connMode === 'url');
+        });
+        var label = formEl.querySelector('#fJdbcUrlLabel');
+        var req = formEl.querySelector('#fJdbcUrlReq');
+        var hint = formEl.querySelector('#fJdbcUrlHint');
+        var input = formEl.querySelector('#fJdbcUrl');
+        var modeHint = formEl.querySelector('#fConnModeHint');
+        if (connMode === 'url') {
+            label.textContent = 'JDBC URL';
+            req.classList.remove('hidden');
+            input.placeholder = 'jdbc:sqlserver://db.example.com:1433;databaseName=ERP;encrypt=false;trustServerCertificate=true';
+            hint.textContent = '直接粘贴包含端口的完整 JDBC URL；主机 / 端口 / 数据库名不再参与拼接。';
+            modeHint.textContent = '当前使用完整 JDBC URL 连接，适合端口映射、实例名等特殊场景。';
+        } else {
+            label.textContent = '自定义 JDBC URL（可选）';
+            req.classList.add('hidden');
+            input.placeholder = '留空则按上方主机 / 端口 / 数据库自动拼接';
+            hint.textContent = '填写后将忽略上方主机与数据库名的自动拼接，可直接指定 instanceName 等参数。';
+            modeHint.textContent = '按主机与端口填写；跨网络映射或非默认端口场景，可直接切换到「JDBC URL」粘贴完整地址。';
+        }
+    }
+
+    function setConnMode(mode) {
+        connMode = mode === 'url' ? 'url' : 'host';
+        syncConnMode();
+    }
+
     function setFieldValue(id, value) {
         var el = formEl.querySelector('#' + id);
         if (!el) {
@@ -147,6 +185,7 @@
         formEl.querySelector('#fPassword').placeholder = '新建连接必须填写密码';
         syncRoleState();
         syncDbTypeState();
+        setConnMode('host');
     }
 
     function fillForm(card) {
@@ -171,6 +210,7 @@
         readOnlyInput().checked = d.readonly === 'true';
         syncRoleState();
         syncDbTypeState();
+        setConnMode(d.jdbcUrl ? 'url' : 'host');
     }
 
     function collect() {
@@ -209,6 +249,12 @@
         }
         if (data.jdbcUrl.length > 500) {
             return 'JDBC URL 不能超过 500 个字符。';
+        }
+        if (data.jdbcUrl && !/^jdbc:/i.test(data.jdbcUrl)) {
+            return 'JDBC URL 需以 jdbc: 开头。';
+        }
+        if (connMode === 'url' && !data.jdbcUrl) {
+            return '请填写完整的 JDBC URL。';
         }
         if (!data.jdbcUrl) {
             if (!data.host) {
@@ -317,8 +363,18 @@
         // 表单被移入弹窗后重新绑定联动事件（每次打开都绑定在表单本体上，重复绑定无副作用）
         formEl.querySelector('#fRole').onchange = syncRoleState;
         formEl.querySelector('#fDbType').onchange = syncDbTypeState;
+        var modeGroup = formEl.querySelector('#fConnMode');
+        if (modeGroup) {
+            modeGroup.onclick = function (event) {
+                var btn = event.target.closest ? event.target.closest('.segmented__item') : null;
+                if (btn) {
+                    setConnMode(btn.getAttribute('data-mode'));
+                }
+            };
+        }
         syncRoleState();
         syncDbTypeState();
+        syncConnMode();
         var first = formEl.querySelector('#fName');
         if (first) {
             window.setTimeout(function () {

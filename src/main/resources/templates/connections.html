@@ -116,6 +116,14 @@
         <form id="connectionForm" novalidate>
             <input type="hidden" id="fId" name="id">
             <div class="alert alert--danger hidden mb-12" id="connectionFormError"></div>
+            <div class="field form-grid--full conn-mode">
+                <label class="field__label">连接地址方式</label>
+                <div class="segmented" id="fConnMode" role="group" aria-label="连接地址方式">
+                    <button type="button" class="segmented__item is-active" data-mode="host">主机 + 端口</button>
+                    <button type="button" class="segmented__item" data-mode="url">JDBC URL</button>
+                </div>
+                <div class="field__hint" id="fConnModeHint">按主机与端口填写；跨网络映射或非默认端口场景，可直接切换到「JDBC URL」粘贴完整地址。</div>
+            </div>
             <div class="form-grid form-grid--two">
                 <div class="field">
                     <label class="field__label" for="fName">连接名称<span class="req">*</span></label>
@@ -137,16 +145,17 @@
                                 th:attr="data-port=${t.defaultPort}">SQL Server</option>
                     </select>
                 </div>
-                <div class="field">
-                    <label class="field__label" for="fHost">主机<span class="req">*</span></label>
-                    <input class="input" id="fHost" name="host" maxlength="200" placeholder="127.0.0.1 或实例名">
+                <div class="field js-host-field">
+                    <label class="field__label" for="fHost">主机 / 地址<span class="req">*</span></label>
+                    <input class="input" id="fHost" name="host" maxlength="200" placeholder="127.0.0.1、主机名或 主机:端口">
+                    <div class="field__hint">也可以直接写成 host:端口 的形式，端口留空即可。</div>
                 </div>
 
-                <div class="field">
+                <div class="field js-host-field">
                     <label class="field__label" for="fPort">端口</label>
                     <input class="input" id="fPort" name="port" type="number" min="1" max="65535" placeholder="留空使用该类型默认端口">
                 </div>
-                <div class="field">
+                <div class="field js-host-field">
                     <label class="field__label" for="fDatabase">数据库名<span class="req">*</span></label>
                     <input class="input" id="fDatabase" name="database" maxlength="128" placeholder="例如：ERP_NEW">
                 </div>
@@ -163,10 +172,10 @@
                 </div>
 
                 <div class="field form-grid--full">
-                    <label class="field__label" for="fJdbcUrl">自定义 JDBC URL（可选）</label>
+                    <label class="field__label" for="fJdbcUrl"><span id="fJdbcUrlLabel">自定义 JDBC URL（可选）</span><span class="req hidden" id="fJdbcUrlReq">*</span></label>
                     <input class="input input--mono" id="fJdbcUrl" name="jdbcUrl" maxlength="500"
                            placeholder="留空则按上方主机 / 端口 / 数据库自动拼接">
-                    <div class="field__hint">填写后将忽略上方主机与数据库名的自动拼接，可直接指定 instanceName 等参数。</div>
+                    <div class="field__hint" id="fJdbcUrlHint">填写后将忽略上方主机与数据库名的自动拼接，可直接指定 instanceName 等参数。</div>
                 </div>
 
                 <div class="field form-grid--full">
@@ -225,7 +234,7 @@
     </div>
 
     <!-- defer：页面脚本先于 app.js 出现在 DOM 中，必须延后到文档解析完成（app.js 之后）再执行 -->
-    <script defer th:src="@{/js/pages/connections.js}"></script>
+    <script defer th:src="@{/js/pages/connections.js(v=20261110d)}"></script>
 </main>
 </body>
 </html>

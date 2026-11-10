@@ -88,22 +88,59 @@ public class Profile {
         if (jdbcUrl != null && !jdbcUrl.isBlank()) {
             return jdbcUrl.trim();
         }
-        int p = port == null ? dbType.getDefaultPort() : port;
+        String h = effectiveHost();
+        int p = effectivePort();
         String db = database == null ? "" : database;
         return switch (dbType) {
-            case SQLSERVER -> "jdbc:sqlserver://" + host + ":" + p
+            case SQLSERVER -> "jdbc:sqlserver://" + h + ":" + p
                     + ";databaseName=" + db
                     + ";encrypt=false;trustServerCertificate=true;loginTimeout=15";
-            case MYSQL -> "jdbc:mysql://" + host + ":" + p + "/" + db
+            case MYSQL -> "jdbc:mysql://" + h + ":" + p + "/" + db
                     + "?useUnicode=true&characterEncoding=UTF-8&useSSL=false"
                     + "&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=15000"
                     + "&zeroDateTimeBehavior=CONVERT_TO_NULL";
-            case POSTGRESQL -> "jdbc:postgresql://" + host + ":" + p + "/" + db
+            case POSTGRESQL -> "jdbc:postgresql://" + h + ":" + p + "/" + db
                     + "?connectTimeout=15&reWriteBatchedInserts=true";
             case ORACLE -> oracleSid
-                    ? "jdbc:oracle:thin:@" + host + ":" + p + ":" + db
-                    : "jdbc:oracle:thin:@//" + host + ":" + p + "/" + db;
+                    ? "jdbc:oracle:thin:@" + h + ":" + p + ":" + db
+                    : "jdbc:oracle:thin:@//" + h + ":" + p + "/" + db;
         };
+    }
+
+    /**
+     * Host part of the JDBC URL. Operators may type {@code host:port} into the
+     * host field (e.g. a tunnel domain); the port is split out so URL building
+     * stays valid and the port is not appended twice.
+     */
+    public String effectiveHost() {
+        String value = host == null ? "" : host.trim();
+        Integer fromHost = hostPortSplit(value);
+        return fromHost == null ? value : value.substring(0, value.lastIndexOf(':'));
+    }
+
+    /** Effective port: explicit {@code host:port} suffix wins, then profile port, then DB default. */
+    public int effectivePort() {
+        Integer fromHost = hostPortSplit(host == null ? "" : host.trim());
+        if (fromHost != null) {
+            return fromHost;
+        }
+        return port == null ? dbType.getDefaultPort() : port;
+    }
+
+    private static Integer hostPortSplit(String value) {
+        if (value == null || value.isEmpty() || value.contains("://") || value.indexOf(']') >= 0) {
+            return null;
+        }
+        int idx = value.lastIndexOf(':');
+        if (idx <= 0) {
+            return null;
+        }
+        String candidate = value.substring(idx + 1);
+        if (!candidate.matches("\\d{1,5}")) {
+            return null;
+        }
+        int parsed = Integer.parseInt(candidate);
+        return parsed >= 1 && parsed <= 65535 ? parsed : null;
     }
 
     /** Masked URL safe for display and logging. */
