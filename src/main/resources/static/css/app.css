@@ -5628,6 +5628,14 @@ a.btn--ghost, a.btn--ghost:visited { color: var(--text); }
     overflow: auto;
 }
 .dash-main .card__body--flush > .empty { flex: 1 1 auto; min-height: 0; justify-content: center; }
+/* 普通 card__body 同样随卡片拉伸，把 foot 固定到卡片底部，避免只拉伸外壳、内层留空 */
+.dash-main .split--wide > div > .card > .card__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.dash-main .split--wide > div > .card > .card__foot { margin-top: auto; }
 
 /* 连接表单：连接方式切换 */
 .conn-mode { margin-bottom: 12px; }
