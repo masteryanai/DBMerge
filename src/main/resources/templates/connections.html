@@ -7,12 +7,11 @@
     <div class="page-head">
         <div class="page-head__main">
             <h1><i class="bi bi-plug"></i>连接管理</h1>
-            <p class="page-head__desc">
-                维护旧数据库（源库，只读）与新数据库（目标库）的连接配置。密码使用本地密钥加密后保存在
-                <span class="mono">profiles.json</span> 中，页面上只显示打码密码，明文永不回显。
-            </p>
         </div>
         <div class="page-head__actions">
+            <button type="button" class="btn btn--ghost" id="connectionsHelp" title="连接配置说明">
+                <i class="bi bi-question-circle"></i>
+            </button>
             <button type="button" class="btn btn--ghost" id="refreshConnections">
                 <i class="bi bi-arrow-clockwise"></i>刷新
             </button>
@@ -39,8 +38,12 @@
                 <span class="badge" th:classappend="${p.roleClass}" th:text="${p.roleShortLabel}"
                       th:title="${p.roleLabel}">旧库</span>
                 <span class="conn-card__name" th:text="${p.name}" th:title="${p.profileLabel}">连接</span>
-                <span class="conn-card__type">
-                    <i class="bi bi-hdd-network"></i><span th:text="${p.dbTypeLabel}">SQL Server</span>
+                <span class="conn-card__state js-conn-state"
+                      th:attr="data-state=${p.lastCheckOk == null ? 'idle' : (p.lastCheckOk ? 'ok' : 'error')},
+                               title=${p.lastCheckMessage != null ? p.lastCheckMessage : '尚未测试连接'}">
+                    <span class="dot" th:classappend="${p.lastCheckOk == null ? '' : (p.lastCheckOk ? 'dot--ok' : 'dot--danger')}"></span>
+                    <span class="conn-card__state-label"
+                          th:text="${p.lastCheckOk == null ? '未测试' : (p.lastCheckOk ? '连接成功' : '连接失败')}">未测试</span>
                 </span>
             </div>
 
@@ -53,6 +56,10 @@
             <div class="conn-card__url" th:text="${p.safeUrl}" th:title="${p.safeUrl}">jdbc:</div>
 
             <div class="conn-card__meta">
+                <span>
+                    <i class="bi bi-hdd-network"></i>
+                    <span th:text="${p.dbTypeLabel}">SQL Server</span>
+                </span>
                 <span>
                     <i class="bi bi-database"></i>
                     <span th:text="${p.resolvedDatabase != null ? p.resolvedDatabase : '（未指定数据库）'}"
@@ -71,19 +78,7 @@
                 </span>
             </div>
 
-            <div class="conn-card__probe js-test-result"
-                 th:attr="data-state=${p.lastCheckOk == null ? 'idle' : (p.lastCheckOk ? 'ok' : 'error')}"
-                 th:title="${p.lastCheckMessage}">
-                <span class="dot" th:classappend="${p.lastCheckOk == null ? '' : (p.lastCheckOk ? 'dot--ok' : 'dot--danger')}"></span>
-                <span class="conn-card__probe-label"
-                      th:text="${p.lastCheckMessage != null ? p.lastCheckMessage : (p.lastCheckOk == null ? '' : (p.lastCheckOk ? '连接成功' : '连接失败'))}"></span>
-                <span class="conn-card__probe-meta" th:if="${p.lastCheckedAtText != null}" th:text="${p.lastCheckedAtText}"></span>
-            </div>
-
             <div class="conn-card__foot">
-                <button type="button" class="btn btn--sm btn--soft js-test" th:attr="data-id=${p.id},data-name=${p.name}">
-                    <i class="bi bi-lightning-charge"></i>测试连接
-                </button>
                 <button type="button" class="btn btn--sm btn--ghost js-edit" th:attr="data-id=${p.id}">
                     <i class="bi bi-pencil"></i>编辑
                 </button>
@@ -116,6 +111,12 @@
         <form id="connectionForm" novalidate>
             <input type="hidden" id="fId" name="id">
             <div class="alert alert--danger hidden mb-12" id="connectionFormError"></div>
+            <div class="conn-test hidden" id="connTestRow">
+                <button type="button" class="btn btn--sm btn--soft" id="btnTestInForm">
+                    <i class="bi bi-lightning-charge"></i>测试连接
+                </button>
+                <span class="conn-test__result" id="connTestResult"></span>
+            </div>
             <div class="field form-grid--full conn-mode">
                 <label class="field__label">连接地址方式</label>
                 <div class="segmented" id="fConnMode" role="group" aria-label="连接地址方式">
@@ -234,7 +235,7 @@
     </div>
 
     <!-- defer：页面脚本先于 app.js 出现在 DOM 中，必须延后到文档解析完成（app.js 之后）再执行 -->
-    <script defer th:src="@{/js/pages/connections.js(v=20261110d)}"></script>
+    <script defer th:src="@{/js/pages/connections.js(v=20261111a)}"></script>
 </main>
 </body>
 </html>

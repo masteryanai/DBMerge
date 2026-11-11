@@ -375,6 +375,7 @@
         syncRoleState();
         syncDbTypeState();
         syncConnMode();
+        initFormTest(editing ? card : null);
         var first = formEl.querySelector('#fName');
         if (first) {
             window.setTimeout(function () {
@@ -384,53 +385,130 @@
         return modal;
     }
 
-    /* ------------------------------------------------------------ 测试连接 */
+    /* ------------------------------------------------------------ 测试连接（配置详情弹窗内） */
 
-    function renderTestResult(card, data) {
-        var box = card.querySelector('.js-test-result');
-        if (!box) {
-            return;
-        }
-        var healthy = !!data.healthy;
-        var message = data.message || (healthy ? '连接成功' : '连接失败');
-        var duration = data.millis != null
-            ? data.millis + ' ms'
-            : (data.durationText ? String(data.durationText).replace('毫秒', 'ms').replace('秒', 's') : '');
-        var metaParts = [];
-        if (data.serverVersion) {
-            metaParts.push(data.serverVersion);
-        }
-        if (data.database) {
-            metaParts.push(data.database);
-        }
-        if (duration) {
-            metaParts.push(duration);
-        }
-        var meta = healthy ? metaParts.join(' · ') : message;
-        box.setAttribute('data-state', healthy ? 'ok' : 'error');
-        box.setAttribute('title', (healthy ? '连接成功' : '连接失败') + '：' + message
-            + (healthy && meta ? '（' + meta + '）' : ''));
-        box.innerHTML =
-            '<span class="dot ' + (healthy ? 'dot--ok' : 'dot--danger') + '"></span>' +
-            '<span class="conn-card__probe-label">' + (healthy ? '连接成功' : '连接失败') + '</span>' +
-            '<span class="conn-card__probe-meta">' + esc(meta) + '</span>';
+    var testedCard = null;
+
+    function fmtDateTime(ts) {
+        var d = ts ? new Date(ts) : new Date();
+        function pad(n) { return n < 10 ? '0' + n : '' + n; }
+        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+            + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
     }
 
-    function testConnection(button) {
-        var card = button.closest('.conn-card');
-        var id = button.getAttribute('data-id');
-        var name = labelOf(card) || button.getAttribute('data-name') || '';
-        DBM.setBusy(button, true, '测试中…');
-        DBM.post('/api/connections/' + encodeURIComponent(id) + '/test').then(function (data) {
-            DBM.setBusy(button, false);
-            renderTestResult(card, data);
-            if (!data.healthy) {
-                DBM.toast('连接「' + name + '」失败：' + (data.message || '未知原因'), 'error');
+    function setCardState(card, healthy, detail) {
+        if (!card) {
+            return;
+        }
+        var state = card.querySelector('.js-conn-state');
+        if (!state) {
+            return;
+        }
+        state.setAttribute('data-state', healthy ? 'ok' : 'error');
+        state.setAttribute('title', detail || (healthy ? '连接成功' : '连接失败'));
+        var label = state.querySelector('.conn-card__state-label');
+        if (label) {
+            label.textContent = healthy ? '连接成功' : '连接失败';
+        }
+        var dot = state.querySelector('.dot');
+        if (dot) {
+            dot.classList.toggle('dot--ok', healthy);
+            dot.classList.toggle('dot--danger', !healthy);
+        }
+    }
+
+    function renderFormTestResult(out, data, card) {
+        var healthy = !!data.healthy;
+        var message = data.message || (healthy ? '连接成功' : '连接失败');
+        var parts = [];
+        if (healthy) {
+            parts.push('连接成功');
+            if (data.serverVersion) { parts.push(data.serverVersion); }
+            if (data.database) { parts.push(data.database); }
+            if (data.millis != null) { parts.push(data.millis + ' ms'); }
+            parts.push(fmtDateTime());
+        } else {
+            parts.push(message);
+        }
+        var text = parts.join(' · ');
+        out.classList.remove('is-muted');
+        out.innerHTML = '<span class="dot ' + (healthy ? 'dot--ok' : 'dot--danger') + '"></span>'
+            + '<span class="' + (healthy ? '' : 'text-danger') + '">' + esc(text) + '</span>';
+        setCardState(card, healthy, text);
+        if (!healthy) {
+            DBM.toast('连接失败：' + message, 'error', 8000);
+        }
+    }
+
+    function initFormTest(card) {
+        testedCard = card || null;
+        var row = formEl.querySelector('#connTestRow');
+        var btn = formEl.querySelector('#btnTestInForm');
+        var out = formEl.querySelector('#connTestResult');
+        if (!row || !btn || !out) {
+            return;
+        }
+        row.classList.toggle('hidden', !card);
+        btn.disabled = !card;
+        out.innerHTML = '';
+        out.classList.remove('is-muted');
+        if (!card) {
+            out.textContent = '保存后可测试连接';
+            out.classList.add('is-muted');
+        }
+        btn.onclick = function () {
+            if (!testedCard) {
+                return;
             }
-        }).catch(function (e) {
-            DBM.setBusy(button, false);
-            DBM.error(e);
+            var id = testedCard.getAttribute('data-id');
+            DBM.setBusy(btn, true, '测试中…');
+            DBM.post('/api/connections/' + encodeURIComponent(id) + '/test').then(function (data) {
+                DBM.setBusy(btn, false);
+                renderFormTestResult(out, data, testedCard);
+            }).catch(function (e) {
+                DBM.setBusy(btn, false);
+                DBM.error(e);
+            });
+        };
+    }
+
+    /* ------------------------------------------------------------ 页面帮助 */
+
+    var HELP_HTML = ''
+        + '<div class="conn-help">'
+        + '<p class="mb-10">本页维护旧库（源库）、新库（目标库）以及旧库副本的连接配置，密码使用本地密钥加密后保存在 '
+        + '<span class="mono">data/profiles.json</span>，页面上只显示打码密码，明文永不回显。</p>'
+        + '<h4>连接类型</h4>'
+        + '<ul><li><b>正式旧库</b>：源数据库，工具内强制只读，任何写入在发出前即被拦截。</li>'
+        + '<li><b>升级后新库</b>：升级后的目标库，比对时作为「期望状态」基准。</li>'
+        + '<li><b>旧库副本</b>：由备份还原产生的可写副本，允许在界面执行合并演练；正式脚本仍交 DBA 在正式旧库执行。</li>'
+        + '<li><b>其他</b>：只做只读查询或比对参考的连接。</li></ul>'
+        + '<h4>地址怎么填</h4>'
+        + '<ul><li><b>主机 + 端口</b>：主机可写 <span class="mono">host</span> 或 <span class="mono">host:端口</span>；端口留空时按数据库类型使用默认端口（SQL Server 1433 / MySQL 3306 / PostgreSQL 5432 / Oracle 1521）。</li>'
+        + '<li><b>JDBC URL</b>：跨网络隧道或需要实例名等参数时，直接粘贴完整地址，例如 '
+        + '<span class="mono">jdbc:sqlserver://域名:端口;databaseName=库名;encrypt=false;trustServerCertificate=true</span>。</li></ul>'
+        + '<h4>测试连接放在哪</h4>'
+        + '<ul><li>卡片的「编辑」详情弹窗内提供「测试连接」，会显示服务器版本、库名、耗时与检测时间。</li>'
+        + '<li>新建连接需先保存，再重新打开编辑即可测试。</li>'
+        + '<li>卡片右上角显示最近一次检测状态（未测试 / 连接成功 / 连接失败）。</li></ul>'
+        + '<h4>安全兜底</h4>'
+        + '<ul><li>旧库连接在 JDBC 层被包装为只读代理，并叠加 SQL 检测与目标库守卫三层保护；受保护库（如正式生产库）拒绝一切写入。</li></ul>'
+        + '</div>';
+
+    function openConnectionsHelp() {
+        var m = DBM.modal({
+            title: '连接配置说明',
+            icon: 'bi-question-circle',
+            size: 'modal--wide',
+            body: HELP_HTML,
+            confirmText: '知道了',
+            cancelText: '',
+            showFooter: true
         });
+        var cancel = m.element.querySelector('[data-role="cancel"]');
+        if (cancel) {
+            cancel.style.display = 'none';
+        }
     }
 
     /* ------------------------------------------------------------ 数据库列表 */
@@ -555,9 +633,7 @@
             if (!button) {
                 return;
             }
-            if (button.classList.contains('js-test')) {
-                testConnection(button);
-            } else if (button.classList.contains('js-edit')) {
+            if (button.classList.contains('js-edit')) {
                 var card = button.closest('.conn-card');
                 if (card) {
                     openForm(card);
@@ -586,6 +662,10 @@
             refreshBtn.addEventListener('click', function () {
                 window.location.reload();
             });
+        }
+        var helpBtn = document.getElementById('connectionsHelp');
+        if (helpBtn) {
+            helpBtn.addEventListener('click', openConnectionsHelp);
         }
     });
 })();
