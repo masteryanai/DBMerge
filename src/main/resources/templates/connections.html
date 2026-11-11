@@ -46,12 +46,17 @@
                           th:text="${p.lastCheckOk == null ? '未测试' : (p.lastCheckOk ? '连接成功' : '连接失败')}">未测试</span>
                 </span>
                 <button type="button" class="conn-card__info"
-                        th:if="${p.role == 'REPLICA' and p.parentProfileId != null}"
-                        th:title="${'来源正式旧库：'
-                                + (profileNames != null and profileNames[p.parentProfileId] != null
-                                    ? profileNames[p.parentProfileId] : p.parentProfileId)
-                                + (p.copiedDatabase != null ? ' ｜ 副本库：' + p.copiedDatabase : '')
-                                + (p.copiedAtText != null ? ' ｜ 创建于：' + p.copiedAtText : '')}">
+                        th:title="${p.roleLabel
+                                + ' ｜ ' + p.dbTypeLabel
+                                + (p.resolvedDatabase != null ? ' ｜ 数据库：' + p.resolvedDatabase : '')
+                                + ' ｜ ' + (p.readOnly ? '只读连接' : '可写连接')
+                                + (p.role == 'REPLICA' and p.parentProfileId != null
+                                    ? ' ｜ 来源正式旧库：'
+                                      + (profileNames != null and profileNames[p.parentProfileId] != null
+                                          ? profileNames[p.parentProfileId] : p.parentProfileId)
+                                      + (p.copiedDatabase != null ? ' ｜ 副本库：' + p.copiedDatabase : '')
+                                      + (p.copiedAtText != null ? ' ｜ 创建于：' + p.copiedAtText : '')
+                                    : '')}">
                     <i class="bi bi-info-lg"></i>
                 </button>
             </div>

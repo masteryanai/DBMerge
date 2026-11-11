@@ -5687,7 +5687,7 @@ a.btn--ghost, a.btn--ghost:visited { color: var(--text); }
     outline: none;
 }
 
-/* 仪表盘最近比对：角色徽标 + 去括号名称 */
+/* 仪表盘最近比对：角色徽标 + 去括号名称（不可点击，跳转走「查看」按钮） */
 .dash-compare {
     display: flex;
     align-items: center;
@@ -5695,10 +5695,8 @@ a.btn--ghost, a.btn--ghost:visited { color: var(--text); }
     min-width: 0;
     color: var(--text);
     font-weight: 600;
-    text-decoration: none;
+    cursor: default;
 }
-.dash-compare:hover { color: var(--primary); }
-.dash-compare:hover .dash-compare__name { text-decoration: underline; }
 .dash-compare .badge { flex: 0 0 auto; }
 .dash-compare__name {
     min-width: 0;
