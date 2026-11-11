@@ -5690,3 +5690,18 @@ a.btn--ghost, a.btn--ghost:visited { color: var(--text); }
 .conn-help ul { margin: 0 0 6px; padding-left: 20px; }
 .conn-help li { margin: 2px 0; }
 .conn-help p { margin: 0; color: var(--muted); }
+
+/* ---- 仪表盘：嵌入壳内锁一屏，消除外层 content padding 引起的页面级纵向滚动条（2026-11-11） ---- */
+body.embed-mode:has(.dash-main) .content {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+body.embed-mode:has(.dash-main) .content > .dash-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+}
+@media (max-width: 1180px) {
+    body.embed-mode:has(.dash-main) .content { overflow: auto; }
+}
