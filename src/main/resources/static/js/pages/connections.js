@@ -448,23 +448,23 @@
         if (!row || !btn || !out) {
             return;
         }
-        row.classList.toggle('hidden', !card);
-        btn.disabled = !card;
+        row.classList.remove('hidden');
+        btn.disabled = false;
         out.innerHTML = '';
         out.classList.remove('is-muted');
-        if (!card) {
-            out.textContent = '保存后可测试连接';
-            out.classList.add('is-muted');
-        }
+        out.textContent = '测试会使用当前表单里填写的地址、账号与密码（即使尚未保存）。';
+        out.classList.add('is-muted');
         btn.onclick = function () {
-            if (!testedCard) {
+            var data = collect();
+            var error = validateDraft(data);
+            if (error) {
+                DBM.toast(error, 'warn', 5000);
                 return;
             }
-            var id = testedCard.getAttribute('data-id');
             DBM.setBusy(btn, true, '测试中…');
-            DBM.post('/api/connections/' + encodeURIComponent(id) + '/test').then(function (data) {
+            DBM.post('/api/connections/test-draft', payloadOf(data)).then(function (res) {
                 DBM.setBusy(btn, false);
-                renderFormTestResult(out, data, testedCard);
+                renderFormTestResult(out, res, null);
             }).catch(function (e) {
                 DBM.setBusy(btn, false);
                 DBM.error(e);
@@ -472,15 +472,43 @@
         };
     }
 
+    /** 草稿测试只校验「连得上」所需字段，不要求名称 / 副本来源等保存时才用的信息。 */
+    function validateDraft(data) {
+        if (connMode === 'url' && !data.jdbcUrl) {
+            return '请填写完整的 JDBC URL。';
+        }
+        if (!data.jdbcUrl) {
+            if (!data.host) {
+                return '请填写主机地址，或填写自定义 JDBC URL。';
+            }
+            if (!data.database) {
+                return '请填写数据库名，或填写自定义 JDBC URL。';
+            }
+        }
+        if (!data.username) {
+            return '请填写连接用户名。';
+        }
+        if (data.port) {
+            var port = Number(data.port);
+            if (!isFinite(port) || Math.floor(port) !== port || port < 1 || port > 65535) {
+                return '端口必须是 1 ~ 65535 之间的整数。';
+            }
+        }
+        if (!data.id && !data.password) {
+            return '新建连接测试前，请先填写密码。';
+        }
+        return null;
+    }
+
     /* ------------------------------------------------------------ 页面帮助 */
 
     var HELP_HTML = ''
         + '<div class="conn-help">'
-        + '<p class="mb-10">本页维护旧库（源库）、新库（目标库）以及旧库副本的连接配置，密码使用本地密钥加密后保存在 '
+        + '<p class="mb-10">本页维护旧库（源库）、基准库以及旧库副本的连接配置，密码使用本地密钥加密后保存在 '
         + '<span class="mono">data/profiles.json</span>，页面上只显示打码密码，明文永不回显。</p>'
         + '<h4>连接类型</h4>'
         + '<ul><li><b>正式旧库</b>：源数据库，工具内强制只读，任何写入在发出前即被拦截。</li>'
-        + '<li><b>升级后新库</b>：升级后的目标库，比对时作为「期望状态」基准。</li>'
+        + '<li><b>基准库</b>：升级完成后存放期望状态的数据库，比对时作为基准。</li>'
         + '<li><b>旧库副本</b>：由备份还原产生的可写副本，允许在界面执行合并演练；正式脚本仍交 DBA 在正式旧库执行。</li>'
         + '<li><b>其他</b>：只做只读查询或比对参考的连接。</li></ul>'
         + '<h4>地址怎么填</h4>'
@@ -489,7 +517,7 @@
         + '<span class="mono">jdbc:sqlserver://域名:端口;databaseName=库名;encrypt=false;trustServerCertificate=true</span>。</li></ul>'
         + '<h4>测试连接放在哪</h4>'
         + '<ul><li>卡片的「编辑」详情弹窗内提供「测试连接」，会显示服务器版本、库名、耗时与检测时间。</li>'
-        + '<li>新建连接需先保存，再重新打开编辑即可测试。</li>'
+        + '<li>测试使用弹窗内当前填写的值，未保存也能测试；新建连接测试前需先填写密码。</li>'
         + '<li>卡片右上角显示最近一次检测状态（未测试 / 连接成功 / 连接失败）。</li></ul>'
         + '<h4>安全兜底</h4>'
         + '<ul><li>旧库连接在 JDBC 层被包装为只读代理，并叠加 SQL 检测与目标库守卫三层保护；受保护库（如正式生产库）拒绝一切写入。</li></ul>'

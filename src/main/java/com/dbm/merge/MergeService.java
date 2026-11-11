@@ -46,7 +46,7 @@ import com.dbm.sync.SchemaSyncService;
 import com.dbm.web.controller.WebSupport;
 
 /**
- * 合并向导：把「基准库（升级后的新库）」的结构/数据差异，按步骤合并到「待升级库」
+ * 合并向导：把「基准库」的结构/数据差异，按步骤合并到「待升级库」
  * （通常是旧库的副本），并导出与执行步骤完全一致的正式合并脚本。
  *
  * <p>安全边界与其它写操作一致：目标库必须通过 {@link DatabaseGuard#assertWritable}，

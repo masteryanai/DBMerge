@@ -100,7 +100,7 @@
     <div class="empty hidden" id="connectionsEmpty">
         <div class="empty__icon"><i class="bi bi-plug"></i></div>
         <div class="empty__title">还没有任何数据库连接</div>
-        <div class="empty__desc">至少需要一个「旧」库和一个「新」库连接才能开始比对。点击右上角的「新建连接」添加。</div>
+        <div class="empty__desc">至少需要一个「旧」库和一个「基准」库连接才能开始比对。点击右上角的「新建连接」添加。</div>
         <button type="button" class="btn btn--primary" data-action="create">
             <i class="bi bi-plus-lg"></i>新建连接
         </button>
@@ -128,7 +128,7 @@
             <div class="form-grid form-grid--two">
                 <div class="field">
                     <label class="field__label" for="fName">连接名称<span class="req">*</span></label>
-                    <input class="input" id="fName" name="name" maxlength="60" placeholder="例如：升级后的新库" autocomplete="off">
+                    <input class="input" id="fName" name="name" maxlength="60" placeholder="例如：基准库" autocomplete="off">
                     <div class="field__hint">用于在列表与比对页面中识别该连接。</div>
                 </div>
                 <div class="field">
@@ -136,7 +136,7 @@
                     <select class="select" id="fRole" name="role">
                         <option th:each="r : ${roles}" th:value="${r.value}" th:text="${r.label}">旧</option>
                     </select>
-                    <div class="field__hint">「旧」= 源数据库，工具内强制只读；「新」= 升级后的目标库。</div>
+                    <div class="field__hint">「旧」= 源数据库，工具内强制只读；「基准」= 基准库。</div>
                 </div>
 
                 <div class="field">
@@ -235,7 +235,7 @@
     </div>
 
     <!-- defer：页面脚本先于 app.js 出现在 DOM 中，必须延后到文档解析完成（app.js 之后）再执行 -->
-    <script defer th:src="@{/js/pages/connections.js(v=20261111a)}"></script>
+    <script defer th:src="@{/js/pages/connections.js(v=20261111b)}"></script>
 </main>
 </body>
 </html>

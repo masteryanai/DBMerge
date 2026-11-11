@@ -29,7 +29,7 @@
         }
     };
 
-    // 差异方向（与结构比对页一致）：基准库 = 升级后新库（期望），待升级库 = 本次要写入的目标库
+    // 差异方向（与结构比对页一致）：基准库 = 基准库（期望），待升级库 = 本次要写入的目标库
     // ADDED  = 基准库没有、待升级库（目标库）有 → 待升级库多出，净操作是删除
     // REMOVED= 基准库有、待升级库没有        → 待升级库缺失，净操作是创建
     const CHANGE_LABEL = {
@@ -443,7 +443,7 @@
             + '    <div class="prepare-baseline__main">'
             + '      <label class="guide-label">基准库连接<span class="req">*</span></label>'
             + '      <select class="select" id="gBaselineProfile">' + optionList(baselineProfiles(), guide.baselineProfileId, '请选择基准库连接') + '</select>'
-            + '      <div class="muted fs-12">通常是升级后的新库（只读连接）；比对会以它为「期望状态」。</div>'
+            + '      <div class="muted fs-12">通常是基准库（只读连接）；比对会以它为「期望状态」。</div>'
             + '    </div>'
             + '    <div class="prepare-baseline__info">'
             + '      <div class="prepare-baseline__info-title"><i class="bi bi-info-circle"></i> 基准库的作用</div>'
@@ -627,7 +627,7 @@
             + '    <div class="guide-field"><label>待升级库（旧库副本）<span class="req">*</span></label>'
             + '      <select class="select" id="gTargetProfile">' + optionList(targets, guide.targetProfileId, '请选择旧库副本连接') + '</select>'
             + '      <div class="muted">只能是可写的「旧库副本」连接；正式旧库不允许直接合并。</div></div>'
-            + '    <div class="guide-field"><label>基准库（升级后的新库）<span class="req">*</span></label>'
+            + '    <div class="guide-field"><label>基准库<span class="req">*</span></label>'
             + '      <select class="select" id="gBaselineProfile">' + optionList(baselineProfiles(), guide.baselineProfileId, '请选择基准库连接') + '</select></div>'
             + '  </div>'
             + '  <div class="guide-actions">'
@@ -996,7 +996,7 @@
 
     function openGuideHelp(topic) {
         const roleText = '<ul class="help-mini__list">'
-            + '<li><b>基准库</b>（升级后的新库）：期望状态的来源，只读采集，用来定义「应该改成什么样」。</li>'
+            + '<li><b>基准库</b>（基准库）：期望状态的来源，只读采集，用来定义「应该改成什么样」。</li>'
             + '<li><b>待升级库</b>（旧库或副本）：本次要写入的目标；演练时选副本，正式执行时才指向正式旧库。</li>'
             + '<li><b>差异方向</b>：待升级库缺失 → 需创建；待升级库多出 → 需删除；定义不同 → 生成 ALTER。</li>'
             + '</ul>';

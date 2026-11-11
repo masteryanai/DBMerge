@@ -552,10 +552,10 @@
     /* --------------------------------------------------- 连接配置统一标签格式 */
     // 统一格式：[正式旧库] 名称 · 数据类型 [· 数据库]
     // 名称里已包含数据库名时不再重复追加，避免重复追加数据库名。
-    // 四种类型：正式旧库 / 升级后新库 / 旧库副本 / 其他连接（后端 ProfileViews.roleShortLabel 同源）
+    // 四种类型：正式旧库 / 基准库 / 旧库副本 / 其他连接（后端 ProfileViews.roleShortLabel 同源）
     DBM.roleTag = function (role) {
         if (role === 'OLD') return '正式旧库';
-        if (role === 'NEW') return '升级后新库';
+        if (role === 'NEW') return '基准库';
         if (role === 'REPLICA') return '旧库副本';
         return '其他连接';
     };

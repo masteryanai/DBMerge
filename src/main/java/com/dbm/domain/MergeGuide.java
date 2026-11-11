@@ -71,7 +71,7 @@ public class MergeGuide {
     private String targetProfileId;
     private String targetProfileName;
     private String targetDatabase;
-    /** 基准库（期望状态，通常是升级后的新库） */
+    /** 基准库（期望状态, 通常是基准库） */
     private String baselineProfileId;
     private String baselineProfileName;
     private String baselineDatabase;

@@ -38,7 +38,7 @@
                 <div class="field">
                     <label class="field__label" for="oldProfile">基准库（期望数据）<span class="req">*</span></label>
                     <select class="select" id="oldProfile"></select>
-                    <div class="field__hint">通常选<strong>升级后的新库</strong>；数据被视为“期望值”，只读采集。</div>
+                    <div class="field__hint">通常选<strong>基准库</strong>；数据被视为“期望值”，只读采集。</div>
                 </div>
                 <div class="field">
                     <label class="field__label" for="newProfile">待升级库（要改造的库）<span class="req">*</span></label>
@@ -139,7 +139,7 @@
             <i class="bi bi-signpost-split"></i>
             <div class="alert__body">
                 <div class="alert__title">数据方向约定</div>
-                <b>基准库</b> = 期望数据（通常是升级后的新库）。按主键（无主键时自动退化为全部非空唯一键）
+                <b>基准库</b> = 期望数据。按主键（无主键时自动退化为全部非空唯一键）
                 逐行比对<b>待升级库</b>（旧库或其副本）：
                 <b>待插入</b> = 基准库有该行、待升级库没有；<b>待更新</b> = 主键相同但列值不同；
                 <b>待删除</b> = 待升级库多出来的行（默认不同步，需要在同步选项中显式开启）。

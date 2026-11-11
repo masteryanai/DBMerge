@@ -810,7 +810,7 @@ public class MergeGuideService {
 
     private Profile requireBaseline(MergeGuide guide) {
         if (guide.getBaselineProfileId() == null) {
-            throw new IllegalArgumentException("还没有选择基准库（升级后的新库）。");
+            throw new IllegalArgumentException("还没有选择基准库。");
         }
         return profiles.findRequired(guide.getBaselineProfileId());
     }

@@ -108,6 +108,40 @@ public class ConnectionsController {
             audit.error("TEST_CONNECTION", profile.displayName(), result.message());
         }
         Profile updated = profiles.findRequired(id);
+        Map<String, Object> payload = testPayload(result);
+        payload.put("profile", ProfileViews.view(updated, guard));
+        return payload;
+    }
+
+    /**
+     * 用「当前表单值」测试连接：不保存配置、不更新最近检测状态，仅做一次只读探测。
+     *
+     * <p>密码留空且带了已保存连接的 id 时，沿用该连接已保存的密码；否则使用表单里的明文密码。</p>
+     */
+    @PostMapping("/api/connections/test-draft")
+    @ResponseBody
+    public Map<String, Object> testDraft(@RequestBody ProfileForm form) {
+        boolean creating = form == null || form.id == null || form.id.isBlank();
+        Profile draft = buildProfile(form, creating);
+        String plainPassword = form == null || form.password == null || form.password.isBlank()
+                ? null : form.password;
+        if (plainPassword != null) {
+            draft.setPasswordEnc(profiles.encryptPassword(plainPassword));
+        } else if (!creating) {
+            draft.setPasswordEnc(profiles.findRequired(form.id.trim()).getPasswordEnc());
+        }
+        ConnectionFactory.TestResult result = connections.test(draft);
+        if (result.healthy()) {
+            audit.allowed("TEST_CONNECTION_DRAFT", draft.displayName(),
+                    result.message() + "，耗时 " + result.millis() + " ms，数据库=" + result.database());
+        } else {
+            audit.error("TEST_CONNECTION_DRAFT", draft.displayName(), result.message());
+        }
+        return testPayload(result);
+    }
+
+    /** 测试连接的统一返回体（不包含任何密码字段）。 */
+    private static Map<String, Object> testPayload(ConnectionFactory.TestResult result) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("ok", true);
         payload.put("healthy", result.healthy());
@@ -116,7 +150,6 @@ public class ConnectionsController {
         payload.put("message", result.message());
         payload.put("millis", result.millis());
         payload.put("durationText", WebText.duration(result.millis()));
-        payload.put("profile", ProfileViews.view(updated, guard));
         return payload;
     }
 

@@ -12,7 +12,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * 一次「升级合并演练」：把升级后的新库（基准库）里的新增结构/数据，按步骤合并到待升级库
+ * 一次「升级合并演练」：把基准库（基准库）里的新增结构/数据，按步骤合并到待升级库
  * （通常是旧库的副本）上，并支持导出与执行步骤完全一致的正式合并脚本。
  *
  * <p>合并向导的定位：先在副本上把「将来要在正式旧库上做的事」完整走一遍，
@@ -36,7 +36,7 @@ public class MergeRun {
     private Instant finishedAt;
     private long durationMs;
 
-    /** 基准库（期望状态，通常是升级后的新库），只读。 */
+    /** 基准库（期望状态, 通常是基准库），只读。 */
     private String baselineProfileId;
     private String baselineProfileName;
     private String baselineDatabase;

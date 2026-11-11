@@ -31,7 +31,7 @@ import com.dbm.service.JobManager;
 import com.dbm.store.ProfileRepository;
 
 /**
- * 合并向导：把「基准库 = 升级后的新库」的结构/数据差异，作为有序步骤合并到「待升级库」
+ * 合并向导：把「基准库」的结构/数据差异，作为有序步骤合并到「待升级库」
  * （通常是旧库的副本），并导出与执行步骤完全一致的正式合并脚本。
  */
 @Controller

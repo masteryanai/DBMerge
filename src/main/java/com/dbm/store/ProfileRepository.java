@@ -158,6 +158,14 @@ public class ProfileRepository {
         }
     }
 
+    /**
+     * 仅用于「草稿测试」：把临时输入的明文密码加密成密文，不落盘、不影响已保存的配置。
+     * 传入空值返回 null（表示沿用已保存的密码）。
+     */
+    public String encryptPassword(String plainPassword) {
+        return plainPassword == null || plainPassword.isBlank() ? null : cipher.encrypt(plainPassword);
+    }
+
     /** 旧库副本必须绑定一个已存在的正式旧库连接；且不能绑定自己。 */
     private void validateReplica(Profile replica) {
         String parentId = replica.getParentProfileId();

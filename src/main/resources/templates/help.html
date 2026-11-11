@@ -9,7 +9,7 @@
             <h1><i class="bi bi-question-circle"></i>使用帮助</h1>
             <p class="page-head__desc">
                 DBMerge 是一个面向数据库升级场景的表结构与数据差异工具：只读访问旧库，把差异整理成可审阅的脚本，
-                再由你决定是否在新库上执行。任何写操作都不会自动发生在业务库上。
+                再由你决定是否在基准库上执行。任何写操作都不会自动发生在业务库上。
             </p>
         </div>
         <div class="page-head__actions">
@@ -28,7 +28,7 @@
             <div class="flex-col gap-8">
                 <div class="flex-row">
                     <i class="bi bi-1-circle-fill text-brand"></i>
-                    <div><span class="fw-600">比对旧库与新库：</span>
+                    <div><span class="fw-600">比对旧库与基准库：</span>
                         <span class="muted">先抓取两侧的表结构快照，逐表对比表、列、索引、主键、默认值与注释，输出新增 / 删除 / 修改清单。</span>
                     </div>
                 </div>
@@ -41,7 +41,7 @@
                 <div class="flex-row">
                     <i class="bi bi-3-circle-fill text-brand"></i>
                     <div><span class="fw-600">备份与复制库：</span>
-                        <span class="muted">支持把新库备份为带时间戳的副本，写操作只发生在你明确指定的目标库，绝不会写入受保护的正式库。</span>
+                        <span class="muted">支持把基准库备份为带时间戳的副本，写操作只发生在你明确指定的目标库，绝不会写入受保护的正式库。</span>
                     </div>
                 </div>
                 <div class="flex-row">
@@ -130,7 +130,7 @@
                 <tr>
                     <td><span class="badge badge--brand">3</span></td>
                     <td class="fw-600">表结构比对 + 数据比对</td>
-                    <td class="muted">在「表结构比对」「数据比对」里以升级后的新库为基准、副本为待升级库各比一次；结构差异可导出 DDL 脚本，数据差异可分表勾选（只同步待插入 / 待更新，默认不删行）。</td>
+                    <td class="muted">在「表结构比对」「数据比对」里以基准库为基准、副本为待升级库各比一次；结构差异可导出 DDL 脚本，数据差异可分表勾选（只同步待插入 / 待更新，默认不删行）。</td>
                 </tr>
                 <tr>
                     <td><span class="badge badge--brand">4</span></td>
@@ -238,7 +238,7 @@
                 </thead>
                 <tbody>
                 <tr><td class="fw-600">旧库 / 源库（OLD）</td><td class="muted">升级前的数据库，在本工具中永远只读，只做 SELECT 与元数据查询。</td></tr>
-                <tr><td class="fw-600">新库 / 目标库（NEW）</td><td class="muted">升级后的数据库，结构或数据写操作只能指向这类目标或你显式指定的库。</td></tr>
+                <tr><td class="fw-600">基准库（NEW）</td><td class="muted">基准库：升级完成后的数据库。结构或数据写操作只能指向这类目标或你显式指定的库。</td></tr>
                 <tr><td class="fw-600">快照（Snapshot）</td><td class="muted">某一时刻从数据库读取到的表结构集合，保存为本地 JSON，用于后续比对与留档。</td></tr>
                 <tr><td class="fw-600">结构比对</td><td class="muted">比较两个快照的表、列、索引、主键、默认值等差异，输出新增 / 删除 / 修改清单与 DDL 脚本。</td></tr>
                 <tr><td class="fw-600">数据比对</td><td class="muted">按主键逐表比较两侧行数据，统计新增 / 删除 / 修改行，并生成同步语句。</td></tr>
@@ -289,7 +289,7 @@
                 <div>
                     <div class="fw-600">「待升级库」和「目标库」是一个意思吗？</div>
                     <div class="muted fs-12">
-                        是同一个对象：<b>待升级库 = 本次升级要写入的目标库</b>。演练时它是「旧库副本」，正式执行时是「正式旧库」；旁边另一个下拉是<b>基准库</b>，也就是升级后的新库（期望状态，只读）。结构 / 数据比对都是「把基准库的结构与数据，合并到待升级库」。
+                        是同一个对象：<b>待升级库 = 本次升级要写入的目标库</b>。演练时它是「旧库副本」，正式执行时是「正式旧库」；旁边另一个下拉是<b>基准库</b>，也就是基准库（期望状态，只读）。结构 / 数据比对都是「把基准库的结构与数据，合并到待升级库」。
                     </div>
                 </div>
                 <div>

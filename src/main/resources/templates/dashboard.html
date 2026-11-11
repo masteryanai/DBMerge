@@ -190,7 +190,7 @@
                     <div class="empty" th:if="${#lists.isEmpty(profiles)}">
                         <div class="empty__icon"><i class="bi bi-plug"></i></div>
                         <div class="empty__title">还没有配置连接</div>
-                        <div class="empty__desc">先添加旧库与新库连接，才能开始比对。</div>
+                        <div class="empty__desc">先添加旧库与基准库连接，才能开始比对。</div>
                         <a class="btn btn--primary btn--sm" th:href="@{/connections}">新建连接</a>
                     </div>
                     <a class="obj-row" th:each="p : ${profiles}" th:href="@{/connections}"

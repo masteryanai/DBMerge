@@ -14,7 +14,7 @@
     const PAGE_SIZE = 50;
     const TAB_PAGE_SIZES = [20, 50, 100, 200];
 
-    // 方向约定：基准库 = 期望数据（通常是升级后的新库）。INSERT = 基准库有、待升级库缺（待插入）；UPDATE = 键相同但值不同（待更新）；
+    // 方向约定：基准库 = 期望数据。INSERT = 基准库有、待升级库缺（待插入）；UPDATE = 键相同但值不同（待更新）；
     // DELETE = 待升级库多出（默认不同步，需显式开启「允许删除」）。
     const CHANGE_LABEL = { INSERT: '待插入', UPDATE: '待更新', DELETE: '待删除', UNCHANGED: '一致' };
     const KEY_SOURCE_LABEL = { 'PRIMARY KEY': '主键', 'UNIQUE KEY': '唯一键', NONE: '无主键' };
@@ -126,7 +126,7 @@
         const html = opts.map(o => '<option value="' + esc(o.id) + '">' + esc(o.label) + '</option>').join('');
         selOld.innerHTML = html;
         selNew.innerHTML = html;
-        // 方向：基准 = 升级后的新库（NEW）；待写入 = 可写的旧库副本（REPLICA）优先，其次其它可写连接
+        // 方向：基准 = 基准库（NEW）；待写入 = 可写的旧库副本（REPLICA）优先，其次其它可写连接
         const oldOne = opts.find(o => o.role === 'NEW') || opts[0];
         const writable = opts.filter(o => !o.readOnly && o.id !== oldOne.id);
         const newOne = writable.find(o => o.role === 'REPLICA') ||

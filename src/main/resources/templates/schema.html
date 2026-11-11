@@ -9,7 +9,7 @@
         <div class="page-head__main">
             <h1><i class="bi bi-diagram-3"></i> 表结构比对</h1>
             <div class="page-head__desc">
-                以<strong>基准库</strong>（通常是升级后的新库）为期望状态，逐表比对待升级库（通常是旧库或其副本）的
+                以<strong>基准库</strong>为期望状态，逐表比对待升级库（通常是旧库或其副本）的
                 字段、索引、约束与视图定义差异。确认差异后，可以<strong>导出 SQL 脚本</strong>由 DBA 审核执行，
                 也可以在界面上<strong>把差异同步到待升级库</strong>（演练时建议先同步到副本）。
             </div>
@@ -38,7 +38,7 @@
                 <div class="field">
                     <label class="field__label" for="oldProfile">基准库（期望状态）<span class="req">*</span></label>
                     <select class="select" id="oldProfile"></select>
-                    <div class="field__hint">通常选<strong>升级后的新库</strong>（包含新增的表/列）；只读采集，永不被写。</div>
+                    <div class="field__hint">通常选<strong>基准库</strong>（包含新增的表/列）；只读采集，永不被写。</div>
                 </div>
                 <div class="field">
                     <label class="field__label" for="newProfile">待升级库（要改造的库）<span class="req">*</span></label>
@@ -101,7 +101,7 @@
             <div class="form-grid">
                 <div class="field">
                     <div class="field__label"><span class="badge badge--brand">1</span> 选择基准库与待升级库</div>
-                    <div class="field__hint">基准库 = 升级后的新库（期望状态）；待升级库 = 旧库或旧库副本。</div>
+                    <div class="field__hint">基准库（期望状态）；待升级库 = 旧库或旧库副本。</div>
                 </div>
                 <div class="field">
                     <div class="field__label"><span class="badge badge--brand">2</span> 开始比对</div>
@@ -135,7 +135,7 @@
             <i class="bi bi-signpost-split"></i>
             <div class="alert__body">
                 <div class="alert__title">变更方向约定</div>
-                <b>基准库</b> = 期望状态（通常是升级后的新库）。脚本与界面同步会把<b>待升级库</b>（旧库或其副本）
+                <b>基准库</b> = 期望状态。脚本与界面同步会把<b>待升级库</b>（旧库或其副本）
                 改造成基准库的结构：
                 <b>目标库缺失</b> → 生成建表/补列/补索引/补约束；<b>目标库多出</b> → 仅在允许删除时生成 DROP；
                 <b>定义不同</b> → 生成 ALTER。基准库本身永远只读，不会被写入。

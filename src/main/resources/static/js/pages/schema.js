@@ -151,7 +151,7 @@
         const optionHtml = (o) => '<option value="' + esc(o.id) + '">' + esc(o.label) + '</option>';
         oldSel.innerHTML = opts.map(optionHtml).join('');
         newSel.innerHTML = opts.map(optionHtml).join('');
-        // 方向：基准 = 升级后的新库（NEW）；待写入 = 可写的旧库副本（REPLICA）优先，其次其它可写连接
+        // 方向：基准 = 基准库（NEW）；待写入 = 可写的旧库副本（REPLICA）优先，其次其它可写连接
         const firstOld = opts.find(o => o.role === 'NEW') || opts[0];
         const writable = opts.filter(o => !o.readOnly && o.id !== firstOld.id);
         const firstNew = writable.find(o => o.role === 'REPLICA') ||
@@ -1188,7 +1188,7 @@
             body:
                 '<div class="field__label mb-8">四个步骤</div>' +
                 '<ol class="fs-12" style="padding-left:18px;line-height:1.9">' +
-                '<li><strong>选择连接</strong>：基准库 = 升级后的新库（只读采集），待升级库 = 旧库或其副本（界面执行只写它）。</li>' +
+                '<li><strong>选择连接</strong>：基准库（只读采集），待升级库 = 旧库或其副本（界面执行只写它）。</li>' +
                 '<li><strong>开始比对</strong>：后台任务读取两边全部表 / 视图的字段、索引、约束与定义。</li>' +
                 '<li><strong>审核差异</strong>：左侧勾选要处理的表，右侧查看字段 / 索引 / 约束明细；可以在明细里逐项取消。</li>' +
                 '<li><strong>导出或执行</strong>：导出 .sql 交给 DBA，或经二次确认后直接同步到待升级库。</li>' +

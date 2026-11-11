@@ -8,7 +8,7 @@
         <div class="page-head__main">
             <h1><i class="bi bi-list-check"></i> 合并向导</h1>
             <div class="page-head__desc">
-                把「基准库（升级后的新库）」的结构与数据差异，作为有序步骤合并到「待升级库」（通常是旧库的副本）。
+                把「基准库」的结构与数据差异，作为有序步骤合并到「待升级库」（通常是旧库的副本）。
                 先在副本上完整演练：合并成功 → 用 WCS 等业务系统验证功能完整 → 验证通过后再导出带操作步骤的正式脚本，交由 DBA 在正式旧库执行。
             </div>
         </div>
@@ -32,7 +32,7 @@
                     <select class="select" id="schemaDiffId">
                         <option value="">（不使用结构比对）</option>
                     </select>
-                    <div class="field__hint">在「表结构比对」里以 <b>基准库=升级后的新库</b>、<b>待升级库=旧库副本</b> 比对的结果。</div>
+                    <div class="field__hint">在「表结构比对」里以 <b>基准库</b>、<b>待升级库=旧库副本</b> 比对的结果。</div>
                 </div>
                 <div class="field form-grid--full">
                     <label class="field__label" for="dataDiffId">数据比对结果</label>
