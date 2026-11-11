@@ -525,6 +525,17 @@
             };
         }
 
+        function renderCopyBlockers(planBox, plan, hint) {
+            const blockers = (plan && plan.plan && plan.plan.blockingProblems)
+                || (plan && plan.blockingProblems) || [];
+            const detail = blockers.length
+                ? '<ul class="m-0 pl-16">' + blockers.map((b) => '<li>' + esc(b) + '</li>').join('') + '</ul>'
+                : '<div>' + esc((plan && plan.message) || '预检查未通过') + '</div>';
+            planBox.innerHTML = '<div class="alert alert--danger"><i class="bi bi-exclamation-octagon"></i>'
+                + '<div><div class="alert__title">预检查未通过</div>' + detail + '</div></div>';
+            if (hint) hint.textContent = '预检查未通过，请按下方提示处理后重试。';
+        }
+
         function copyRequest(preflightOnly) {
             let body;
             try { body = copyBody(); } catch (e) { DBM.toast(e.message, 'warn'); return; }
@@ -534,7 +545,10 @@
             else setBusy(copyBtn, true);
 
             DBM.post('/api/copy/prepare', body).then((plan) => {
-                if (!plan.ok) throw new Error(plan.message || '预检查未通过');
+                if (!plan.ok) {
+                    renderCopyBlockers(planBox, plan, hint);
+                    throw new Error('预检查未通过，原因见下方。');
+                }
                 planBox.innerHTML = '<div class="alert alert--info"><i class="bi bi-info-circle"></i><div>'
                     + '<strong>预检查通过。</strong> 方式：' + esc(plan.copyMethodLabel || plan.copyMethod || '-')
                     + ' · 表 ' + num(plan.tableCount) + ' / 视图 ' + num(plan.viewCount)

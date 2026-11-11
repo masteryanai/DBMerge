@@ -143,7 +143,10 @@ public class SqlServerBackupRestoreCopyService implements DatabaseCopyService {
         if (!sameServer) {
             plan.getBlockingProblems().add("物理备份还原要求源库与副本在同一 SQL Server 实例"
                     + "（源 " + serverOf(source) + " / 目标 " + serverOf(target)
-                    + "）。跨实例的 .bak 复制暂不支持，请改用「逐表逻辑复制」，或把目标连接指向同一实例。");
+                    + "）。跨实例的 .bak 复制暂不支持：请把「副本创建位置」改为指向与源库同一实例的可写连接"
+                    + "（可复用同一条网络通道/隧道再建一个连接）；"
+                    + "若副本必须放在另一台实例，请先在数据库主机上备份并手工还原，"
+                    + "再在「连接管理」里为该库建立副本连接。");
         }
         if (newDatabaseName == null || !sameServer || source == null || target == null
                 || source.getDbType() != DbType.SQLSERVER || target.getDbType() != DbType.SQLSERVER) {

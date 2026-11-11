@@ -251,7 +251,7 @@
             const prep = await DBM.post('/api/copy/prepare', req);
             if (prep.plan) renderPlan(prep.plan);
             if (!prep.ok) {
-                DBM.toast(prep.message || '预检查未通过，请先处理阻塞问题', 'warn', 6000);
+                DBM.toast('预检查未通过，原因见下方阻塞列表。', 'warn', 6000);
                 return;
             }
             showExecuteConfirm(prep, req);

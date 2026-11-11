@@ -174,8 +174,12 @@ public class CopyController {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("plan", plan);
         if (!plan.isOk()) {
+            String message = "预检查未通过，请先处理阻塞问题。";
+            if (plan.getBlockingProblems() != null && !plan.getBlockingProblems().isEmpty()) {
+                message = "预检查未通过：" + String.join("；", plan.getBlockingProblems());
+            }
             result.put("ok", false);
-            result.put("message", "预检查未通过，请先处理阻塞问题。");
+            result.put("message", message);
             return result;
         }
         String fingerprint = fingerprint(request);
