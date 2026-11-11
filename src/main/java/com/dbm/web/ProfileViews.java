@@ -42,6 +42,7 @@ public final class ProfileViews {
         m.put("id", profile.getId());
         m.put("name", profile.getName());
         m.put("displayName", profile.displayName());
+        m.put("shortName", stripTrailingBracket(profile.displayName()));
         m.put("role", roleName);
         m.put("roleLabel", role == null ? "未设置" : role.getDisplayName());
         // 徽标短文案：正式旧库 / 新库基准 / 旧库副本 / 其他连接（与 app.js 的 DBM.roleTag 语义一致）
@@ -132,6 +133,18 @@ public final class ProfileViews {
             return "badge--muted";
         }
         return "badge--role-" + roleName.toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * 去掉名称末尾的括号补充（例如「scc（旧库 · 待升级）」→「scc」），
+     * 仅用于列表/标题展示；角色信息由徽标承担。
+     */
+    public static String stripTrailingBracket(String name) {
+        if (name == null) {
+            return null;
+        }
+        String trimmed = name.strip();
+        return trimmed.replaceFirst("[（(][^（）()]*[）)]\\s*$", "").strip();
     }
 
     /** 最近一次连通性检测是否成功（失败文案以「连接失败」开头）。 */

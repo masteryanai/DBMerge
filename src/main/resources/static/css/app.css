@@ -5661,6 +5661,53 @@ a.btn--ghost, a.btn--ghost:visited { color: var(--text); }
 .conn-card__state[data-state="idle"] { color: var(--muted-2); font-weight: 500; }
 .conn-card__state .dot { width: 7px; height: 7px; }
 
+/* 旧库副本来源信息：改为卡头「i」图标，悬浮查看详情 */
+.conn-card__info {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    margin-left: 2px;
+    padding: 0;
+    flex: 0 0 auto;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1;
+    cursor: help;
+}
+.conn-card__info:hover,
+.conn-card__info:focus-visible {
+    color: var(--brand-600);
+    border-color: var(--brand-500);
+    background: var(--surface);
+    outline: none;
+}
+
+/* 仪表盘最近比对：角色徽标 + 去括号名称 */
+.dash-compare {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--text);
+    font-weight: 600;
+    text-decoration: none;
+}
+.dash-compare:hover { color: var(--primary); }
+.dash-compare:hover .dash-compare__name { text-decoration: underline; }
+.dash-compare .badge { flex: 0 0 auto; }
+.dash-compare__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dash-compare__arrow { flex: 0 0 auto; color: var(--muted-2); font-weight: 500; }
+
 .conn-test {
     display: flex;
     align-items: center;

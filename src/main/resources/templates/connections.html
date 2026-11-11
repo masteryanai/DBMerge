@@ -45,12 +45,15 @@
                     <span class="conn-card__state-label"
                           th:text="${p.lastCheckOk == null ? '未测试' : (p.lastCheckOk ? '连接成功' : '连接失败')}">未测试</span>
                 </span>
-            </div>
-
-            <div class="fs-11 text-muted" th:if="${p.role == 'REPLICA' and p.parentProfileId != null}">
-                <i class="bi bi-diagram-3"></i>
-                来源正式旧库：<span th:text="${profileNames != null and profileNames[p.parentProfileId] != null ? profileNames[p.parentProfileId] : p.parentProfileId}">来源</span>
-                <span th:if="${p.copiedAtText != null}" th:text="' · 副本创建于 ' + ${p.copiedAtText}"></span>
+                <button type="button" class="conn-card__info"
+                        th:if="${p.role == 'REPLICA' and p.parentProfileId != null}"
+                        th:title="${'来源正式旧库：'
+                                + (profileNames != null and profileNames[p.parentProfileId] != null
+                                    ? profileNames[p.parentProfileId] : p.parentProfileId)
+                                + (p.copiedDatabase != null ? ' ｜ 副本库：' + p.copiedDatabase : '')
+                                + (p.copiedAtText != null ? ' ｜ 创建于：' + p.copiedAtText : '')}">
+                    <i class="bi bi-info-lg"></i>
+                </button>
             </div>
 
             <div class="conn-card__url" th:text="${p.safeUrl}" th:title="${p.safeUrl}">jdbc:</div>

@@ -83,11 +83,20 @@
                             <tbody>
                             <tr th:each="d : ${recentDiffs}">
                                 <td>
-                                    <div class="fw-600 ellipsis">
-                                        <a th:href="@{/schema(diff=${d.id})}"
-                                           th:title="${'查看这次结构比对结果：' + (d.title != null ? d.title : d.file)}"
-                                           th:text="${d.title}">比对</a>
-                                    </div>
+                                    <a class="dash-compare" th:href="@{/schema(diff=${d.id})}"
+                                       th:title="${'查看这次结构比对结果：' + (d.title != null ? d.title : d.file)}">
+                                        <th:block th:if="${d.oldName != null and d.newName != null}">
+                                            <span class="badge" th:if="${d.oldRoleTag != null}"
+                                                  th:classappend="${d.oldRoleClass}" th:text="${d.oldRoleTag}">旧库</span>
+                                            <span class="dash-compare__name" th:text="${d.oldName}">旧</span>
+                                            <span class="dash-compare__arrow">→</span>
+                                            <span class="badge" th:if="${d.newRoleTag != null}"
+                                                  th:classappend="${d.newRoleClass}" th:text="${d.newRoleTag}">基准</span>
+                                            <span class="dash-compare__name" th:text="${d.newName}">新</span>
+                                        </th:block>
+                                        <span class="dash-compare__name" th:if="${d.oldName == null or d.newName == null}"
+                                              th:text="${d.title != null ? d.title : d.file}">比对</span>
+                                    </a>
                                     <div class="fs-11 muted ellipsis"
                                          th:text="${d.summaryText != null ? d.summaryText : '—'}" th:title="${d.summaryText}">—</div>
                                 </td>
@@ -131,11 +140,20 @@
                             <tbody>
                             <tr th:each="d : ${recentDataDiffs}">
                                 <td>
-                                    <div class="fw-600 ellipsis">
-                                        <a th:href="@{/data(diff=${d.id})}"
-                                           th:title="${'查看这次数据比对结果：' + (d.title != null ? d.title : d.file)}"
-                                           th:text="${d.title}">比对</a>
-                                    </div>
+                                    <a class="dash-compare" th:href="@{/data(diff=${d.id})}"
+                                       th:title="${'查看这次数据比对结果：' + (d.title != null ? d.title : d.file)}">
+                                        <th:block th:if="${d.oldName != null and d.newName != null}">
+                                            <span class="badge" th:if="${d.oldRoleTag != null}"
+                                                  th:classappend="${d.oldRoleClass}" th:text="${d.oldRoleTag}">旧库</span>
+                                            <span class="dash-compare__name" th:text="${d.oldName}">旧</span>
+                                            <span class="dash-compare__arrow">→</span>
+                                            <span class="badge" th:if="${d.newRoleTag != null}"
+                                                  th:classappend="${d.newRoleClass}" th:text="${d.newRoleTag}">基准</span>
+                                            <span class="dash-compare__name" th:text="${d.newName}">新</span>
+                                        </th:block>
+                                        <span class="dash-compare__name" th:if="${d.oldName == null or d.newName == null}"
+                                              th:text="${d.title != null ? d.title : d.file}">比对</span>
+                                    </a>
                                     <div class="fs-11 muted ellipsis"
                                          th:text="${d.summaryText != null ? d.summaryText : '—'}" th:title="${d.summaryText}">—</div>
                                 </td>
@@ -197,7 +215,7 @@
                        th:title="${p.profileLabel}">
                         <span class="badge" th:classappend="${p.roleClass}" th:text="${p.roleShortLabel}"
                               th:title="${p.roleLabel}">旧库</span>
-                        <span class="obj-row__name" th:text="${p.displayName}">连接</span>
+                        <span class="obj-row__name" th:text="${p.shortName != null ? p.shortName : p.displayName}">连接</span>
                         <span class="obj-row__meta"
                               th:text="${p.dbTypeLabel + (p.readOnly ? ' · 只读' : ' · 可写')}">SQL Server · 只读</span>
                     </a>

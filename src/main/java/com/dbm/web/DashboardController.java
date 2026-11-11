@@ -23,6 +23,8 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 
 import com.dbm.domain.Job;
+import com.dbm.domain.Profile;
+import com.dbm.domain.Role;
 import com.dbm.safety.DatabaseGuard;
 import com.dbm.service.JobManager;
 import com.dbm.store.JsonStore;
@@ -53,6 +55,11 @@ public class DashboardController {
     /** 差异文件里的结果标识（深链 /schema?diff= 或 /data?diff= 使用）。 */
     private static final List<String> ID_KEYS = List.of(
             "id", "diffId", "resultId", "sessionId", "fileName");
+    /** 差异文件里的两侧连接 id（用于在仪表盘上补角色徽标）。 */
+    private static final List<String> OLD_ID_KEYS = List.of(
+            "oldProfileId", "sourceProfileId", "oldConnectionId", "sourceConnectionId");
+    private static final List<String> NEW_ID_KEYS = List.of(
+            "newProfileId", "targetProfileId", "newConnectionId", "targetConnectionId");
 
     private final ProfileRepository profiles;
     private final JobManager jobManager;
@@ -93,15 +100,78 @@ public class DashboardController {
         List<Map<String, Object>> recentDataDiffs = recentDataDiffs(5);
         List<Map<String, Object>> recentJobs = JobViews.toMaps(
                 jobManager.list().stream().limit(8).toList(), false);
+        // 按连接 id 补角色徽标（历史结果里的名称可能带旧文案，这里统一由角色标签展示）
+        List<Profile> allProfiles = profiles.findAll();
+        enrichProfileRoles(recentDiffs, allProfiles);
+        enrichProfileRoles(recentDataDiffs, allProfiles);
 
         model.addAttribute("pageTitle", "仪表盘");
-        model.addAttribute("profiles", ProfileViews.views(profiles.findAll(), guard));
+        model.addAttribute("profiles", ProfileViews.views(allProfiles, guard));
         model.addAttribute("recentDiffs", recentDiffs);
         model.addAttribute("recentDataDiffs", recentDataDiffs);
         model.addAttribute("jobs", recentJobs);
         model.addAttribute("stats", buildStats(recentDiffs, recentDataDiffs));
         model.addAttribute("showSafetyBanner", true);
         return "dashboard";
+    }
+
+    /**
+     * 按差异记录里的两侧连接 id 补角色短标签与徽标样式。
+     * 历史结果可能保存了旧的角色文案，这里统一以当前连接的角色为准。
+     */
+    private static void enrichProfileRoles(List<Map<String, Object>> entries, List<Profile> allProfiles) {
+        if (entries == null || entries.isEmpty() || allProfiles == null) {
+            return;
+        }
+        Map<String, Profile> byId = new LinkedHashMap<>();
+        Map<String, Profile> byName = new LinkedHashMap<>();
+        for (Profile profile : allProfiles) {
+            if (profile == null) {
+                continue;
+            }
+            if (profile.getId() != null) {
+                byId.put(profile.getId(), profile);
+            }
+            registerProfileName(byName, profile);
+        }
+        for (Map<String, Object> entry : entries) {
+            applyRole(entry, "old", textOf(entry.get("oldProfileId")),
+                    textOf(entry.get("oldName")), byId, byName);
+            applyRole(entry, "new", textOf(entry.get("newProfileId")),
+                    textOf(entry.get("newName")), byId, byName);
+        }
+    }
+
+    /** 同时登记完整名称与去括号名称，兼容历史结果只保存名称、没有连接 id 的情况。 */
+    private static void registerProfileName(Map<String, Profile> byName, Profile profile) {
+        String displayName = profile.displayName();
+        if (displayName == null || displayName.isBlank()) {
+            return;
+        }
+        byName.putIfAbsent(displayName.strip(), profile);
+        String stripped = ProfileViews.stripTrailingBracket(displayName);
+        if (stripped != null && !stripped.isBlank()) {
+            byName.putIfAbsent(stripped.strip(), profile);
+        }
+    }
+
+    private static void applyRole(Map<String, Object> entry, String side, String profileId, String profileName,
+                                  Map<String, Profile> byId, Map<String, Profile> byName) {
+        Profile profile = profileId == null ? null : byId.get(profileId);
+        if (profile == null && profileName != null) {
+            profile = byName.get(profileName);
+        }
+        Role role = profile == null ? null : profile.getRole();
+        entry.put(side + "RoleTag", role == null ? null : role.getShortLabel());
+        entry.put(side + "RoleClass", role == null ? null : ProfileViews.roleClass(role.name()));
+    }
+
+    private static String textOf(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).strip();
+        return text.isEmpty() ? null : text;
     }
 
     // ------------------------------------------------------------------ stats
@@ -303,8 +373,10 @@ public class DashboardController {
     private Map<String, Object> summarize(String fileName, Map<String, Object> raw, boolean schema) {
         String base = fileName.endsWith(".json")
                 ? fileName.substring(0, fileName.length() - 5) : fileName;
-        String oldName = firstText(raw, OLD_NAME_KEYS);
-        String newName = firstText(raw, NEW_NAME_KEYS);
+        String oldName = ProfileViews.stripTrailingBracket(firstText(raw, OLD_NAME_KEYS));
+        String newName = ProfileViews.stripTrailingBracket(firstText(raw, NEW_NAME_KEYS));
+        String oldProfileId = firstText(raw, OLD_ID_KEYS);
+        String newProfileId = firstText(raw, NEW_ID_KEYS);
         String title = oldName != null && newName != null
                 ? oldName + " → " + newName
                 : base;
@@ -324,6 +396,8 @@ public class DashboardController {
         m.put("title", title);
         m.put("oldName", oldName);
         m.put("newName", newName);
+        m.put("oldProfileId", oldProfileId);
+        m.put("newProfileId", newProfileId);
         m.put("timeText", timeText(raw));
         m.put("tables", num(raw, "tableCount", "tablesCompared", "totalTables", "comparedTables",
                 "objectCount", "objects", "tableDiffs", "tables"));
