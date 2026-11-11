@@ -5038,6 +5038,8 @@ body.embed-mode:has(#wizardCard:not(.hidden)) #stepBody > .guide-panel {
 body.embed-mode:has(#wizardCard:not(.hidden)) #stepBody .guide-tables {
     flex: 1 1 auto;
     min-height: 0;
+    /* 关键：解除基础样式 max-height:320px，让表格随可用高度自适应（2K/4K 不留空） */
+    max-height: none;
     overflow: auto;
 }
 body.embed-mode:has(#wizardCard:not(.hidden)) #stepBody .guide-actions--next { flex: 0 0 auto; margin-top: 8px; }
