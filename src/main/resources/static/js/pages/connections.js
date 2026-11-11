@@ -635,6 +635,17 @@
 
     /* ------------------------------------------------------------ 空状态 */
 
+    // 卡片标题只显示库名：角色已由左侧徽标展示，去掉名称中的括号说明（页面展示层，不改数据）
+    function stripConnectionCardNameSuffixes() {
+        [].slice.call(document.querySelectorAll('.conn-card__name')).forEach(function (el) {
+            var text = (el.textContent || '').trim();
+            var shortName = text.replace(/[（(][^（）()]*[）)]\s*$/, '').trim();
+            if (shortName) {
+                el.textContent = shortName;
+            }
+        });
+    }
+
     function refreshEmptyState() {
         var empty = document.getElementById('connectionsEmpty');
         if (!empty) {
@@ -695,5 +706,6 @@
         if (helpBtn) {
             helpBtn.addEventListener('click', openConnectionsHelp);
         }
+        stripConnectionCardNameSuffixes();
     });
 })();
