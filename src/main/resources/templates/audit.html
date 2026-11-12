@@ -7,10 +7,6 @@
     <div class="page-head">
         <div class="page-head__main">
             <h1><i class="bi bi-shield-check"></i>审计与安全</h1>
-            <p class="page-head__desc">
-                审计日志只追加、不修改，记录每一次只读连接、写入放行、安全拦截与任务异常，是「源库从未被写入」的证据链。
-                日志按天存放在本地数据目录，不写入任何业务数据库。
-            </p>
         </div>
         <div class="page-head__actions">
             <button type="button" class="btn btn--ghost" id="copyAuditDir" title="复制审计目录路径">
@@ -22,27 +18,22 @@
         </div>
     </div>
 
-    <div class="alert alert--info mb-16">
+    <div class="audit-legend" title="ALLOWED=被允许的操作（如只读连接、写入目标库）；DENIED=被安全策略拦截的写入或受保护库访问；INFO=常规动作；ERROR=失败与异常。">
         <i class="bi bi-journal-text"></i>
-        <div class="alert__body">
-            <div class="alert__title">如何阅读审计记录</div>
-            <span class="badge badge--ok">ALLOWED</span> 表示被允许的操作（如只读连接、写入目标库）；
-            <span class="badge badge--danger">DENIED</span> 表示被安全策略拦截的写入或受保护库访问；
-            <span class="badge badge--info">INFO</span> 记录常规动作；
-            <span class="badge badge--danger">ERROR</span> 记录失败与异常。
-            审计目录：<span class="mono fs-12" id="auditDirText" th:text="${auditDir}">./data/audit</span>
-        </div>
+        <strong class="audit-legend__title">如何阅读审计记录</strong>
+        <span><span class="badge badge--ok">ALLOWED</span> 允许的操作</span>
+        <span><span class="badge badge--danger">DENIED</span> 安全拦截</span>
+        <span><span class="badge badge--info">INFO</span> 常规动作</span>
+        <span><span class="badge badge--danger">ERROR</span> 失败与异常</span>
+        <span class="audit-legend__dir">审计目录：<span class="mono fs-12" id="auditDirText" th:text="${auditDir}">./data/audit</span></span>
     </div>
 
     <div class="card">
-        <div class="toolbar">
-            <div class="field" style="min-width: 240px;">
-                <label class="field__label" for="auditFile">审计文件</label>
-                <select class="select" id="auditFile">
-                    <option th:each="f : ${files}" th:value="${f.name}"
-                            th:text="${f.name + '（' + f.sizeText + '）'}">audit.jsonl</option>
-                </select>
-            </div>
+        <div class="toolbar toolbar--single">
+            <select class="select" id="auditFile" title="审计文件" aria-label="审计文件" style="flex:0 1 300px;min-width:220px;">
+                <option th:each="f : ${files}" th:value="${f.name}"
+                        th:text="${f.name + '（' + f.sizeText + '）'}">audit.jsonl</option>
+            </select>
             <div class="segmented" id="auditLevelFilter" role="group" aria-label="按级别筛选">
                 <button type="button" class="segmented__item is-active" data-level="ALL">全部</button>
                 <button type="button" class="segmented__item" data-level="DENIED">拒绝</button>
@@ -50,26 +41,16 @@
                 <button type="button" class="segmented__item" data-level="INFO">信息</button>
                 <button type="button" class="segmented__item" data-level="ERROR">错误</button>
             </div>
-            <span class="toolbar__spacer"></span>
-            <div class="search">
+            <div class="search" style="flex:1 1 220px;min-width:160px;">
                 <i class="bi bi-search"></i>
                 <input class="input" id="auditSearch" type="search" placeholder="搜索动作 / 对象 / 详情" autocomplete="off">
             </div>
-            <div class="field" style="min-width: 108px;">
-                <label class="field__label" for="auditLimit">显示条数</label>
-                <select class="select" id="auditLimit">
-                    <option value="100">100</option>
-                    <option value="200" selected>200</option>
-                    <option value="500">500</option>
-                    <option value="1000">1000</option>
-                </select>
-            </div>
-        </div>
-
-        <div class="toolbar toolbar--soft">
-            <span class="fs-11 muted" id="auditMetaText">请选择审计文件…</span>
-            <span class="toolbar__spacer"></span>
-            <span class="fs-11 muted" id="auditUpdatedText"></span>
+            <select class="select" id="auditLimit" title="显示条数" aria-label="显示条数" style="flex:0 0 92px;width:92px;">
+                <option value="100">100</option>
+                <option value="200" selected>200</option>
+                <option value="500">500</option>
+                <option value="1000">1000</option>
+            </select>
         </div>
 
         <div class="alert alert--warn hidden" id="auditParseWarn" style="border-radius: 0;">
@@ -78,7 +59,7 @@
         </div>
 
         <div class="table-wrap">
-            <table class="table table--dense table--striped" id="auditTable">
+            <table class="table table--dense table--striped" id="auditTable" title="点击任意一行可查看完整详情；审计文件为 JSONL 格式，可直接用文本编辑器打开。">
                 <thead>
                 <tr>
                     <th style="width: 170px;">时间</th>
@@ -114,11 +95,9 @@
         </div>
 
         <div class="card__foot">
-            <span class="fs-11 muted" id="auditHintText">
-                <i class="bi bi-info-circle"></i>
-                点击任意一行可查看完整详情；审计文件为 JSONL 格式，可直接用文本编辑器打开。
-            </span>
+            <span class="fs-11 muted" id="auditMetaText">请选择审计文件…</span>
             <span class="spacer"></span>
+            <span class="fs-11 muted" id="auditUpdatedText"></span>
             <span class="fs-11 muted" id="auditCountText">—</span>
         </div>
     </div>

@@ -5673,7 +5673,7 @@ button.conn-card__state {
     font-weight: 600;
     cursor: pointer;
 }
-button.conn-card__state:hover .conn-card__state-label { text-decoration: underline; text-underline-offset: 2px; }
+button.conn-card__state:hover:not(:disabled) { opacity: .82; }
 button.conn-card__state:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 4px; }
 button.conn-card__state:disabled { cursor: progress; opacity: .7; }
 button.conn-card__state.is-testing .dot { animation: conn-state-pulse 1s ease-in-out infinite; }
@@ -5771,3 +5771,40 @@ body.embed-mode:has(.dash-main) .content > .dash-main {
 @media (max-width: 1180px) {
     body.embed-mode:has(.dash-main) .content { overflow: auto; }
 }
+
+/* ---- 审计与安全：单行图例 + 单行工具栏（2026-11-12） ---- */
+.audit-legend {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+    padding: 8px 14px;
+    margin-bottom: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: rgba(22, 86, 214, .05);
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+.audit-legend > i { color: var(--primary); flex: 0 0 auto; }
+.audit-legend__title { color: var(--text); font-size: 12px; flex: 0 0 auto; }
+.audit-legend .badge { flex: 0 0 auto; }
+.audit-legend > span { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.audit-legend__dir {
+    margin-left: auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.toolbar--single {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+}
+@media (max-width: 1100px) {
+    .audit-legend { overflow-x: auto; }
+    .toolbar--single { flex-wrap: wrap; }
+}
+

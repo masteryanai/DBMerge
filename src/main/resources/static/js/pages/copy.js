@@ -526,6 +526,18 @@
             size: 'modal--wide',
             showFooter: false,
             body:
+                '<div class="field__label mb-8">这个功能做什么</div>' +
+                '<div class="alert alert--info mb-12"><i class="bi bi-files"></i>' +
+                '<div class="alert__body">用 SQL Server 原生备份，把<strong>任意一个库</strong>还原成一个新命名的副本库' +
+                '（等同于 SSMS 的「备份 → 还原成另一个库」）；后续升级验证都在副本上进行，源库保持原样不被触碰。</div></div>' +
+                '<div class="alert alert--danger mb-12"><i class="bi bi-exclamation-octagon"></i>' +
+                '<div class="alert__body"><div class="alert__title">备份过程对源库只读</div>' +
+                '本功能使用 SQL Server 原生 <span class="mono">BACKUP DATABASE … WITH COPY_ONLY</span> 读取源库，' +
+                '再 <span class="mono">RESTORE DATABASE … WITH MOVE</span> 还原成新副本：' +
+                'COPY_ONLY 不修改源库数据、也不影响正式备份链，副本保留排序规则、文件组等库级设置。' +
+                '建库、写文件、写数据全部发生在<strong>目标服务器</strong>上，副本库名必须通过命名校验；' +
+                '受保护库（<span class="mono">' + esc(protectedDbs.join('、') || '无') + '</span>）永远不会被创建、删除或覆盖。' +
+                '</div></div>' +
                 '<div class="field__label mb-8">为什么要先还原副本</div>' +
                 '<div class="alert alert--info mb-12"><i class="bi bi-shield-check"></i>' +
                 '<div class="alert__body">升级要建表、改列、灌数据。直接在生产库上试错风险极高，' +
