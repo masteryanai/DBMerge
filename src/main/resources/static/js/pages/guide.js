@@ -424,36 +424,18 @@
                 + '    <input class="input input--mono" id="gBackupFilePath" placeholder="留空 = 实例默认备份目录\\dbmerge_<库名>_<时间戳>.bak" value="' + esc(guide.backupFilePath || '') + '">'
                 + '    <div class="muted">物理备份还原（BACKUP WITH COPY_ONLY → RESTORE WITH MOVE），保留排序规则/文件组等设置。</div></div>'
                 + '</div>'
-                + '<div class="guide-actions">'
-                + '  <button type="button" class="btn btn--ghost" id="gBtnPreflight"><i class="bi bi-clipboard-check"></i> 预检查</button>'
-                + '  <button type="button" class="btn btn--primary" id="gBtnCopy"><i class="bi bi-files"></i> 开始备份还原</button>'
+                + '<div class="guide-actions guide-actions--split">'
                 + '  <span class="guide-actions__hint" id="gCopyHint"></span>'
+                + '  <div class="guide-actions__right">'
+                + (copyDone
+                    ? '<button type="button" class="btn btn--primary" id="gBtnPrepareNext">下一步：结构合并 <i class="bi bi-arrow-right"></i></button>'
+                    : '<button type="button" class="btn btn--ghost" id="gBtnPreflight"><i class="bi bi-clipboard-check"></i> 预检查</button>'
+                      + '<button type="button" class="btn btn--primary" id="gBtnCopy"><i class="bi bi-files"></i> 开始备份还原</button>')
+                + '  </div>'
                 + '</div>'
                 + '<div id="gCopyPlan"></div>'
                 + '<div class="progress progress--thick hidden" id="gCopyProgress"><div class="progress__bar" id="gCopyBar" style="width:0%"></div></div>'
                 + '<div class="muted fs-12" id="gCopyLog"></div>')
-            + (copyDone ? '' : '')
-            + '</div>'
-            + '<div class="guide-panel guide-panel--prepare">'
-            + '  <div class="guide-panel__title">② 选择基准库<span class="badge badge--muted ml-8">期望状态</span></div>'
-            + '  <div class="prepare-baseline">'
-            + '    <div class="prepare-baseline__main">'
-            + '      <label class="guide-label">基准库连接<span class="req">*</span></label>'
-            + '      <select class="select" id="gBaselineProfile">' + optionList(baselineProfiles(), guide.baselineProfileId, '请选择基准库连接') + '</select>'
-            + '      <div class="muted fs-12">通常是基准库（只读连接）；比对会以它为「期望状态」。</div>'
-            + '    </div>'
-            + '    <div class="prepare-baseline__info">'
-            + '      <div class="prepare-baseline__info-title"><i class="bi bi-info-circle"></i> 基准库的作用</div>'
-            + '      <ul class="prepare-baseline__list">'
-            + '        <li>只读连接，工具不会向它写入任何数据</li>'
-            + '        <li>逐表比对字段 / 索引 / 约束 / 视图差异</li>'
-            + '        <li>差异会生成可审阅的 ALTER / CREATE 脚本</li>'
-            + '      </ul>'
-            + '    </div>'
-            + '  </div>'
-            + '  <div class="guide-actions guide-actions--next">'
-            + '    <button type="button" class="btn btn--primary" id="gBtnPrepareNext">下一步：结构合并 <i class="bi bi-arrow-right"></i></button>'
-            + '  </div>'
             + '</div>';
 
         bindPrepareCopy();
@@ -615,8 +597,11 @@
         const next = $('gBtnPrepareNext');
         if (next) next.addEventListener('click', () => {
             if (state.busy) { DBM.toast('正在处理中，请勿重复操作。', 'warn'); return; }
-            const baselineProfileId = $('gBaselineProfile').value;
-            if (!baselineProfileId) { DBM.toast('请选择基准库连接。', 'warn'); return; }
+            // 准备步骤不再单独选基准库；沿用已有选择或默认第一个基准库连接，下一步仍会进入结构合并。
+            const baselineProfileId = guide.baselineProfileId
+                || ((baselineProfiles()[0] || {}).id)
+                || '';
+            if (!baselineProfileId) { DBM.toast('请先在「连接管理」中添加基准库连接。', 'warn'); return; }
             setBusy(next, true);
             showBusy('正在准备结构比对…', '正在保存选择并启动比对任务，请稍候；完成后会自动进入结构合并步骤。', false);
             patchGuide(guide.id, { baselineProfileId })

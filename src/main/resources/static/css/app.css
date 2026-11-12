@@ -4956,6 +4956,10 @@ html[data-theme="dark"] .pager .btn { background: var(--surface-2); }
 .guide-tool-btn i { font-size: 13px; }
 /* 「下一步」按钮靠右对齐 */
 .guide-actions--next { justify-content: flex-end; }
+/* 准备副本：左侧提示、右侧主操作按钮 */
+.guide-actions--split { justify-content: space-between; }
+.guide-actions--split .guide-actions__hint { margin-left: 0; flex: 1 1 auto; min-width: 0; }
+.guide-actions__right { display: flex; align-items: center; gap: 10px; margin-left: auto; flex-wrap: wrap; }
 
 /* ============================================================
    合并引导：压缩纵向间距，让「一屏」在 100% 缩放下完整呈现
