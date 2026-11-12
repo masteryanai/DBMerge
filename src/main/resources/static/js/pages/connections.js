@@ -347,6 +347,12 @@
                 DBM.post('/api/connections', payloadOf(data)).then(function (res) {
                     saving = false;
                     DBM.toast((editing ? '已更新连接：' : '已创建连接：') + (res.profile ? res.profile.name : data.name), 'ok');
+                    var savedId = res.profile && res.profile.id;
+                    if (savedId) {
+                        try {
+                            window.sessionStorage.setItem('dbm.retestConnectionId', savedId);
+                        } catch (e) { /* 存储不可用时忽略 */ }
+                    }
                     restoreForm();
                     close();
                     toastAndReload('配置已保存。');
@@ -440,6 +446,61 @@
         }
     }
 
+    /** 对「已保存配置」发起真实连接测试：点击卡片状态徽标触发；只更新状态，成功不弹提示。 */
+    function testSavedConnection(card, options) {
+        options = options || {};
+        if (!card || card.getAttribute('data-testing') === '1') {
+            return;
+        }
+        var state = card.querySelector('.js-conn-state');
+        var id = card.getAttribute('data-id');
+        if (!state || !id) {
+            return;
+        }
+        var label = state.querySelector('.conn-card__state-label');
+        card.setAttribute('data-testing', '1');
+        state.disabled = true;
+        state.classList.add('is-testing');
+        if (label) {
+            label.textContent = '测试中…';
+        }
+        function finish() {
+            card.removeAttribute('data-testing');
+            state.disabled = false;
+            state.classList.remove('is-testing');
+        }
+        DBM.post('/api/connections/' + encodeURIComponent(id) + '/test', {}).then(function (res) {
+            finish();
+            // 注意：res.ok 只代表请求成功，连接是否可用只看 healthy
+            var healthy = !!(res && res.healthy === true);
+            var message = (res && res.message) || '';
+            var messageText = message.replace(/^连接失败：/, '');
+            var parts = [];
+            if (healthy) {
+                parts.push('连接成功');
+                if (res.serverVersion) { parts.push(res.serverVersion); }
+                if (res.database) { parts.push(res.database); }
+                if (res.millis != null) { parts.push(res.millis + ' ms'); }
+            } else {
+                parts.push('连接失败');
+                if (messageText) { parts.push(messageText); }
+            }
+            parts.push(fmtDateTime());
+            setCardState(card, healthy, parts.join(' · '));
+            state.setAttribute('title', parts.join(' · ') + ' · 点击可重新测试');
+            if (!healthy && !options.silent) {
+                DBM.toast('连接失败：' + (messageText || '未知错误'), 'error', 8000);
+            }
+        }).catch(function (e) {
+            finish();
+            setCardState(card, false, '连接失败 · ' + fmtDateTime());
+            state.setAttribute('title', '连接失败 · 点击可重新测试');
+            if (!options.silent) {
+                DBM.toast('连接失败：' + ((e && e.message) || '未知错误'), 'error', 8000);
+            }
+        });
+    }
+
     function initFormTest(card) {
         testedCard = card || null;
         var row = formEl.querySelector('#connTestRow');
@@ -516,9 +577,10 @@
         + '<li><b>JDBC URL</b>：跨网络隧道或需要实例名等参数时，直接粘贴完整地址，例如 '
         + '<span class="mono">jdbc:sqlserver://域名:端口;databaseName=库名;encrypt=false;trustServerCertificate=true</span>。</li></ul>'
         + '<h4>测试连接放在哪</h4>'
-        + '<ul><li>卡片的「编辑」详情弹窗内提供「测试连接」，会显示服务器版本、库名、耗时与检测时间。</li>'
-        + '<li>测试使用弹窗内当前填写的值，未保存也能测试；新建连接测试前需先填写密码。</li>'
-        + '<li>卡片右上角显示最近一次检测状态（未测试 / 连接成功 / 连接失败）。</li></ul>'
+        + '<ul><li>卡片的「编辑」详情弹窗内提供「测试连接」：验证弹窗里当前填写的配置，未保存也能测；新建连接测试前需先填写密码。</li>'
+        + '<li><b>卡片右上角的状态徽标可直接点击</b>：对已保存的配置发起测试并刷新状态（测试成功只更新状态，失败会在右下角弹出错误详情）。</li>'
+        + '<li>保存连接后会按已保存的配置自动复测一次，因此外部状态始终对应“已生效”的配置。</li>'
+        + '<li>卡片右上角显示最近一次检测状态（未测试 / 连接成功 / 连接失败），悬浮可看上次检测时间与信息。</li></ul>'
         + '<h4>安全兜底</h4>'
         + '<ul><li>旧库连接在 JDBC 层被包装为只读代理，并叠加 SQL 检测与目标库守卫三层保护；受保护库（如正式生产库）拒绝一切写入。</li></ul>'
         + '</div>';
@@ -677,6 +739,11 @@
                 if (card) {
                     openForm(card);
                 }
+            } else if (button.classList.contains('js-conn-state')) {
+                var stateCard = button.closest('.conn-card');
+                if (stateCard) {
+                    testSavedConnection(stateCard);
+                }
             } else if (button.classList.contains('js-dbs')) {
                 openDatabases(button);
             } else if (button.classList.contains('js-delete')) {
@@ -707,5 +774,31 @@
             helpBtn.addEventListener('click', openConnectionsHelp);
         }
         stripConnectionCardNameSuffixes();
+
+        // 保存连接后自动用「已保存配置」复测一次，刷新卡片状态（失败会弹右下角错误提示）
+        var pendingRetestId = null;
+        try {
+            pendingRetestId = window.sessionStorage.getItem('dbm.retestConnectionId');
+        } catch (e) {
+            pendingRetestId = null;
+        }
+        if (pendingRetestId) {
+            try {
+                window.sessionStorage.removeItem('dbm.retestConnectionId');
+            } catch (e) { /* 忽略 */ }
+            var retestCard = null;
+            var cards = document.querySelectorAll('#connectionGrid .conn-card');
+            for (var i = 0; i < cards.length; i++) {
+                if (cards[i].getAttribute('data-id') === pendingRetestId) {
+                    retestCard = cards[i];
+                    break;
+                }
+            }
+            if (retestCard) {
+                window.setTimeout(function () {
+                    testSavedConnection(retestCard);
+                }, 250);
+            }
+        }
     });
 })();

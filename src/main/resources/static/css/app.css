@@ -5663,6 +5663,25 @@ a.btn--ghost, a.btn--ghost:visited { color: var(--text); }
 .conn-card__state[data-state="idle"] { color: var(--muted-2); font-weight: 500; }
 .conn-card__state .dot { width: 7px; height: 7px; }
 
+/* 卡头状态可点击：直接对已保存配置发起连接测试 */
+button.conn-card__state {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+button.conn-card__state:hover .conn-card__state-label { text-decoration: underline; text-underline-offset: 2px; }
+button.conn-card__state:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 4px; }
+button.conn-card__state:disabled { cursor: progress; opacity: .7; }
+button.conn-card__state.is-testing .dot { animation: conn-state-pulse 1s ease-in-out infinite; }
+@keyframes conn-state-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .35; }
+}
+
 /* 旧库副本来源信息：改为卡头「i」图标，悬浮查看详情 */
 .conn-card__info {
     display: inline-flex;

@@ -38,13 +38,14 @@
                 <span class="badge" th:classappend="${p.roleClass}" th:text="${p.roleShortLabel}"
                       th:title="${p.roleLabel}">旧库</span>
                 <span class="conn-card__name" th:text="${p.name}" th:title="${p.profileLabel}">连接</span>
-                <span class="conn-card__state js-conn-state"
-                      th:attr="data-state=${p.lastCheckOk == null ? 'idle' : (p.lastCheckOk ? 'ok' : 'error')},
-                               title=${p.lastCheckMessage != null ? p.lastCheckMessage : '尚未测试连接'}">
+                <button type="button" class="conn-card__state js-conn-state"
+                        th:attr="data-state=${p.lastCheckOk == null ? 'idle' : (p.lastCheckOk ? 'ok' : 'error')},
+                                 data-id=${p.id},
+                                 title=${(p.lastCheckMessage != null ? p.lastCheckMessage + ' · ' : '') + '点击测试连接'}">
                     <span class="dot" th:classappend="${p.lastCheckOk == null ? '' : (p.lastCheckOk ? 'dot--ok' : 'dot--danger')}"></span>
                     <span class="conn-card__state-label"
                           th:text="${p.lastCheckOk == null ? '未测试' : (p.lastCheckOk ? '连接成功' : '连接失败')}">未测试</span>
-                </span>
+                </button>
                 <button type="button" class="conn-card__info"
                         th:title="${p.roleLabel
                                 + ' ｜ ' + p.dbTypeLabel
@@ -243,7 +244,7 @@
     </div>
 
     <!-- defer：页面脚本先于 app.js 出现在 DOM 中，必须延后到文档解析完成（app.js 之后）再执行 -->
-    <script defer th:src="@{/js/pages/connections.js(v=20261111c)}"></script>
+    <script defer th:src="@{/js/pages/connections.js(v=20261112a)}"></script>
 </main>
 </body>
 </html>
