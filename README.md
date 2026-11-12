@@ -120,7 +120,7 @@ build.bat                  :: 完整构建（含单元测试）
 build.bat -SkipTests       :: 跳过单元测试
 build.bat -Online          :: 强制联网构建（新机器首次构建、本地 Maven 仓库缺依赖时使用）
 build.bat -RebuildJre      :: 重新生成 dist\jre
-build.bat -JavaHome D:\jdk-17   :: 指定 JDK 17（写入 build.conf，后续自动复用）
+build.bat -JavaHome D:\dev\jdk-17   :: 指定 JDK 17（根目录 / ...\bin / ...\bin\java.exe 均可；写入 build.conf）
 build.bat -MavenHome D:\apache-maven   :: 指定 Maven 安装目录
 build.bat -Reconfigure     :: 忽略 build.conf，重新探测并覆盖配置
 ```
@@ -136,6 +136,8 @@ MAVEN_HOME=D:\dev\apache-maven-3.8.6
 ```
 
 相关参数：`-JavaHome <目录>` / `-MavenHome <目录>` 临时指定并写回配置；`-Reconfigure` 忽略现有配置重新探测；自动化环境可设 `DBMERGE_NO_PROMPT=1` 禁用交互提示（探测失败直接报错退出）。
+
+手动输入的路径可填 JDK 根目录、`...\bin` 或 `...\bin\java.exe`（脚本会自动规范化），但版本必须 ≥ 17；路径不存在、缺少 `javac.exe`、或版本过低（如 11）时会直接提示具体原因，不再只给笼统的“无效目录”。
 
 构建完成后 `dist\` 结构如下（约 80MB，可整体复制到任意 Windows 机器直接运行）：
 

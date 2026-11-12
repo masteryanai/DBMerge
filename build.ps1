@@ -102,46 +102,95 @@ function Normalize-PathInput([string]$value) {
     return $value.Trim().Trim([char]34).Trim([char]39)
 }
 
-function Test-JdkDir([string]$dir) {
-    if (-not $dir) { return $false }
+function Normalize-JdkInput([string]$value) {
+    $v = Normalize-PathInput $value
+    if (-not $v) { return '' }
+    $v = $v.TrimEnd([char]92, [char]47)
+    if (-not $v) { return '' }
+    $leaf = Split-Path -Leaf $v
+    if ($leaf -ieq 'java.exe' -or $leaf -ieq 'javac.exe') {
+        $v = Split-Path -Parent (Split-Path -Parent $v)
+    }
+    elseif ($leaf -ieq 'bin') {
+        $v = Split-Path -Parent $v
+    }
+    return $v
+}
+
+function Get-JdkCheck([string]$dir) {
+    $result = @{ Ok = $false; Version = ''; Reason = '路径为空' }
+    $dir = Normalize-JdkInput $dir
+    if (-not $dir) { return [pscustomobject]$result }
     try {
         $java = Join-Path $dir 'bin\java.exe'
         $javac = Join-Path $dir 'bin\javac.exe'
     }
     catch {
-        return $false
+        $result.Reason = '路径不存在或盘符无效'
+        return [pscustomobject]$result
     }
-    if (-not (Test-Path $java) -or -not (Test-Path $javac)) { return $false }
+    if (-not (Test-Path $java)) { $result.Reason = '缺少 bin\java.exe'; return [pscustomobject]$result }
+    if (-not (Test-Path $javac)) { $result.Reason = '缺少 bin\javac.exe（这是 JRE，不是完整 JDK）'; return [pscustomobject]$result }
     $oldPref = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
         $verLine = (& $java -version 2>&1 | Select-Object -First 1 | Out-String)
     }
+    catch {
+        $result.Reason = '无法执行 bin\java.exe'
+        return [pscustomobject]$result
+    }
     finally {
         $ErrorActionPreference = $oldPref
     }
-    if ($verLine -match 'version "(\d+)') { return ([int]$Matches[1] -ge 17) }
-    return $false
+    if ($verLine -match 'version "(\d+)') {
+        $major = [int]$Matches[1]
+        $result.Version = "$major"
+        if ($major -ge 17) {
+            $result.Ok = $true
+            $result.Reason = ''
+        }
+        else {
+            $result.Reason = "Java 版本为 $major，低于要求的 17"
+        }
+    }
+    else {
+        $result.Reason = '无法识别 Java 版本'
+    }
+    return [pscustomobject]$result
+}
+
+function Test-JdkDir([string]$dir) {
+    return (Get-JdkCheck $dir).Ok
 }
 
 $buildConf = Read-BuildConf
 $jdkSource = ''
 
 function Try-SetJdk([string]$dir, [string]$source) {
-    $dir = Normalize-PathInput $dir
-    if (-not $dir) { return $false }
-    if (Test-JdkDir $dir) {
+    $script:lastJdkReason = ''
+    $script:lastJdkVersion = ''
+    $dir = Normalize-JdkInput $dir
+    if (-not $dir) {
+        $script:lastJdkReason = '路径为空'
+        return $false
+    }
+    $info = Get-JdkCheck $dir
+    if ($info.Ok) {
         $script:jdk = $dir
         $script:jdkSource = $source
         return $true
     }
+    $script:lastJdkReason = $info.Reason
+    if ($info.Version) { $script:lastJdkVersion = $info.Version }
     return $false
 }
 
 if (-not $Reconfigure -and $buildConf.ContainsKey('JAVA_HOME')) {
     $confJdk = Normalize-PathInput $buildConf['JAVA_HOME']
     if (-not (Test-JdkDir $confJdk)) {
-        Write-Warning "build.conf 中的 JAVA_HOME 无效：$confJdk（继续自动查找）"
+        $confInfo = Get-JdkCheck $confJdk
+        Write-Warning "build.conf 中的 JAVA_HOME 无效：$confJdk（$($confInfo.Reason)；继续自动查找）"
     }
 }
 
@@ -188,10 +237,11 @@ foreach ($cand in $jdkCandidates) {
 }
 if (-not $jdk -and $allowPrompt) {
     while (-not $jdk) {
-        $typed = Read-UserInput "未找到可用的 JDK 17。请输入 JDK 17 所在目录（需包含 bin\java.exe，回车跳过）: "
+        $typed = Read-UserInput "未找到可用的 JDK 17。请输入 JDK 17 目录（JDK 根目录、...\bin 或 ...\bin\java.exe 均可，回车跳过）: "
         if ($null -eq $typed -or $typed.Trim().Length -eq 0) { break }
         if (Try-SetJdk $typed '手动输入') { break }
-        Write-Host "无效目录：$typed（需要包含 bin\java.exe 和 bin\javac.exe，且版本 >= 17）" -ForegroundColor Red
+        $reason = if ($script:lastJdkReason) { $script:lastJdkReason } else { '路径无效' }
+        Write-Host ("无效：{0} —— {1}。需要 JDK 17+（含 bin\java.exe 和 bin\javac.exe）。" -f $typed, $reason) -ForegroundColor Red
     }
 }
 if (-not $jdk) {
