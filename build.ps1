@@ -133,8 +133,9 @@ function Get-JdkCheck([string]$dir) {
     if (-not (Test-Path $javac)) { $result.Reason = '缺少 bin\javac.exe（这是 JRE，不是完整 JDK）'; return [pscustomobject]$result }
     $oldPref = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
+    $verOut = ''
     try {
-        $verLine = (& $java -version 2>&1 | Select-Object -First 1 | Out-String)
+        $verOut = (& $java -version 2>&1 | Out-String)
     }
     catch {
         $result.Reason = '无法执行 bin\java.exe'
@@ -143,8 +144,41 @@ function Get-JdkCheck([string]$dir) {
     finally {
         $ErrorActionPreference = $oldPref
     }
-    if ($verLine -match 'version "(\d+)') {
-        $major = [int]$Matches[1]
+    # Windows PowerShell 5.1 会把 java.exe 写入 stderr 的每一行包装成 ErrorRecord，
+    # 格式化文本中还会出现 "-version 2>&1" 这样的调用行；设置 _JAVA_OPTIONS 时
+    # 又会多出 "Picked up ..." 行。先过滤噪声再找版本，避免误匹配到命令行里的数字。
+    $isNoise = {
+        param($line)
+        if (-not $line) { return $false }
+        if ($line -match '^Picked up ') { return $false }
+        if ($line -match '^java\.exe\s*:') { return $false }
+        if ($line -match '^javac\.exe\s*:') { return $false }
+        if ($line -match '^\s*\+') { return $false }
+        if ($line -match '^At .+:\d+ char:') { return $false }
+        if ($line -match 'CategoryInfo|FullyQualifiedErrorId|RemoteException') { return $false }
+        return $true
+    }
+    $verText = (($verOut -split "`r?`n") | Where-Object { & $isNoise $_ }) -join "`n"
+    if (-not $verText) { $verText = $verOut }
+    $major = $null
+    foreach ($pattern in @('(?i)\bversion\s+"?(\d+)', '(?i)\b(?:java|openjdk)\s+"?(\d+)(?:[.\s]|$)')) {
+        if ($verText -match $pattern) { $major = [int]$Matches[1]; break }
+    }
+    if ($null -eq $major) {
+        $oldPref = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $javacOut = (& $javac -version 2>&1 | Out-String)
+            $javacText = (($javacOut -split "`r?`n") | Where-Object { & $isNoise $_ }) -join "`n"
+            if (-not $javacText) { $javacText = $javacOut }
+            if ($javacText -match '(?i)\bjavac\s+"?(\d+)') { $major = [int]$Matches[1] }
+        }
+        catch { }
+        finally {
+            $ErrorActionPreference = $oldPref
+        }
+    }
+    if ($null -ne $major) {
         $result.Version = "$major"
         if ($major -ge 17) {
             $result.Ok = $true
@@ -155,7 +189,10 @@ function Get-JdkCheck([string]$dir) {
         }
     }
     else {
-        $result.Reason = '无法识别 Java 版本'
+        $sample = (($verText -split "`r?`n") | Where-Object { $_ -and $_.Trim() } | Select-Object -First 1)
+        if (-not $sample) { $sample = (($verOut -split "`r?`n") | Select-Object -First 1) }
+        if ($sample) { $sample = $sample.Trim() } else { $sample = '(无输出)' }
+        $result.Reason = "无法识别 Java 版本（输出首行：$sample）"
     }
     return [pscustomobject]$result
 }
