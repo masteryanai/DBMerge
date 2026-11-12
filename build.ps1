@@ -24,6 +24,15 @@
 .PARAMETER Online
     强制联网构建（跳过 -o 离线模式）。新机器首次构建、本地 Maven 仓库缺少依赖时使用。
 
+.PARAMETER JavaHome
+    指定 JDK 17 目录；成功使用后写入 build.conf，后续构建自动复用。
+
+.PARAMETER MavenHome
+    指定 Maven 安装目录；成功使用后写入 build.conf，后续构建自动复用。
+
+.PARAMETER Reconfigure
+    忽略 build.conf 中已保存的 JDK / Maven 路径，重新探测；必要时交互提示并覆盖配置。
+
 .EXAMPLE
     .\build.ps1
     .\build.ps1 -SkipTests
@@ -34,7 +43,10 @@ param(
     [switch]$SkipTests,
     [switch]$RebuildJre,
     [switch]$NoJre,
-    [switch]$Online
+    [switch]$Online,
+    [string]$JavaHome,
+    [string]$MavenHome,
+    [switch]$Reconfigure
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,10 +55,62 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dist = Join-Path $root 'dist'
 $jdk = ''
 
+$confPath = Join-Path $root 'build.conf'
+$allowPrompt = -not ([string]$env:DBMERGE_NO_PROMPT -eq '1')
+
+function Read-BuildConf {
+    $result = @{}
+    if (-not (Test-Path $confPath)) { return $result }
+    foreach ($raw in [System.IO.File]::ReadAllLines($confPath, [System.Text.Encoding]::UTF8)) {
+        $line = $raw.Trim()
+        if ($line.Length -eq 0 -or $line.StartsWith('#')) { continue }
+        $idx = $line.IndexOf('=')
+        if ($idx -le 0) { continue }
+        $key = $line.Substring(0, $idx).Trim().ToUpperInvariant()
+        $value = $line.Substring($idx + 1).Trim()
+        if ($value.Length -ge 2 -and $value.StartsWith('"') -and $value.EndsWith('"')) {
+            $value = $value.Substring(1, $value.Length - 2)
+        }
+        if ($key -and $value) { $result[$key] = $value }
+    }
+    return $result
+}
+
+function Save-ConfValue([string]$key, [string]$value) {
+    if (-not $key -or -not $value) { return }
+    $conf = Read-BuildConf
+    $conf[$key.ToUpperInvariant()] = $value
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add('# DBMerge local build configuration (machine-specific, git-ignored)')
+    $lines.Add('# Edit manually or delete this file to trigger auto-detection again.')
+    $lines.Add('')
+    foreach ($k in ($conf.Keys | Sort-Object)) {
+        $lines.Add(('{0}={1}' -f $k, $conf[$k]))
+    }
+    [System.IO.File]::WriteAllText($confPath, (($lines -join [Environment]::NewLine) + [Environment]::NewLine), (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ('[配置] 已写入 {0}：{1}={2}' -f $confPath, $key.ToUpperInvariant(), $value) -ForegroundColor DarkGray
+}
+
+function Read-UserInput([string]$prompt) {
+    if (-not $allowPrompt) { return $null }
+    Write-Host $prompt -NoNewline -ForegroundColor Yellow
+    try { return [Console]::ReadLine() } catch { return $null }
+}
+
+function Normalize-PathInput([string]$value) {
+    if (-not $value) { return '' }
+    return $value.Trim().Trim([char]34).Trim([char]39)
+}
+
 function Test-JdkDir([string]$dir) {
     if (-not $dir) { return $false }
-    $java = Join-Path $dir 'bin\java.exe'
-    $javac = Join-Path $dir 'bin\javac.exe'
+    try {
+        $java = Join-Path $dir 'bin\java.exe'
+        $javac = Join-Path $dir 'bin\javac.exe'
+    }
+    catch {
+        return $false
+    }
     if (-not (Test-Path $java) -or -not (Test-Path $javac)) { return $false }
     $oldPref = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
@@ -60,17 +124,40 @@ function Test-JdkDir([string]$dir) {
     return $false
 }
 
-$jdkCandidates = New-Object System.Collections.Generic.List[string]
-if ($env:DBMERGE_JAVA) {
-    $cand = Split-Path -Parent $env:DBMERGE_JAVA
-    if ((Split-Path -Leaf $cand) -ieq 'bin') { $cand = Split-Path -Parent $cand }
-    $jdkCandidates.Add($cand)
+$buildConf = Read-BuildConf
+$jdkSource = ''
+
+function Try-SetJdk([string]$dir, [string]$source) {
+    $dir = Normalize-PathInput $dir
+    if (-not $dir) { return $false }
+    if (Test-JdkDir $dir) {
+        $script:jdk = $dir
+        $script:jdkSource = $source
+        return $true
+    }
+    return $false
 }
-if ($env:JAVA_HOME) { $jdkCandidates.Add($env:JAVA_HOME) }
+
+if (-not $Reconfigure -and $buildConf.ContainsKey('JAVA_HOME')) {
+    $confJdk = Normalize-PathInput $buildConf['JAVA_HOME']
+    if (-not (Test-JdkDir $confJdk)) {
+        Write-Warning "build.conf 中的 JAVA_HOME 无效：$confJdk（继续自动查找）"
+    }
+}
+
+$jdkCandidates = New-Object System.Collections.Generic.List[object]
+if ($JavaHome) { $jdkCandidates.Add(@{ Path = $JavaHome; Source = '参数 -JavaHome' }) }
+if (-not $Reconfigure -and $buildConf.ContainsKey('JAVA_HOME')) { $jdkCandidates.Add(@{ Path = $buildConf['JAVA_HOME']; Source = 'build.conf' }) }
+if ($env:DBMERGE_JAVA) {
+    $envJava = Split-Path -Parent $env:DBMERGE_JAVA
+    if ((Split-Path -Leaf $envJava) -ieq 'bin') { $envJava = Split-Path -Parent $envJava }
+    $jdkCandidates.Add(@{ Path = $envJava; Source = '环境变量 DBMERGE_JAVA' })
+}
+if ($env:JAVA_HOME) { $jdkCandidates.Add(@{ Path = $env:JAVA_HOME; Source = '环境变量 JAVA_HOME' }) }
 foreach ($drive in @('C:', 'D:', 'E:', 'F:', 'G:')) {
     $envJava = "$drive\env\java"
     if (Test-Path $envJava) {
-        Get-ChildItem $envJava -Directory -ErrorAction SilentlyContinue | ForEach-Object { $jdkCandidates.Add($_.FullName) }
+        Get-ChildItem $envJava -Directory -ErrorAction SilentlyContinue | ForEach-Object { $jdkCandidates.Add(@{ Path = $_.FullName; Source = '自动查找' }) }
     }
 }
 foreach ($pattern in @(
@@ -83,7 +170,7 @@ foreach ($pattern in @(
     "$env:USERPROFILE\.jdks\*"
 )) {
     Get-Item $pattern -ErrorAction SilentlyContinue | ForEach-Object {
-        if ($_.PSIsContainer) { $jdkCandidates.Add($_.FullName) }
+        if ($_.PSIsContainer) { $jdkCandidates.Add(@{ Path = $_.FullName; Source = '自动查找' }) }
     }
 }
 $pathJava = Get-Command java -ErrorAction SilentlyContinue
@@ -93,57 +180,112 @@ if ($pathJava) {
     if ($pathJavaPath) {
         $cand = Split-Path -Parent $pathJavaPath
         if ((Split-Path -Leaf $cand) -ieq 'bin') { $cand = Split-Path -Parent $cand }
-        $jdkCandidates.Add($cand)
+        $jdkCandidates.Add(@{ Path = $cand; Source = 'PATH' })
     }
 }
 foreach ($cand in $jdkCandidates) {
-    if (Test-JdkDir $cand) { $jdk = $cand; break }
+    if (Try-SetJdk $cand.Path $cand.Source) { break }
+}
+if (-not $jdk -and $allowPrompt) {
+    while (-not $jdk) {
+        $typed = Read-UserInput "未找到可用的 JDK 17。请输入 JDK 17 所在目录（需包含 bin\java.exe，回车跳过）: "
+        if ($null -eq $typed -or $typed.Trim().Length -eq 0) { break }
+        if (Try-SetJdk $typed '手动输入') { break }
+        Write-Host "无效目录：$typed（需要包含 bin\java.exe 和 bin\javac.exe，且版本 >= 17）" -ForegroundColor Red
+    }
 }
 if (-not $jdk) {
-    throw "找不到 Java 17+（JDK，需要包含 javac）。请安装 JDK 17，或设置 JAVA_HOME / DBMERGE_JAVA 指向 JDK 目录后重试。"
+    throw ("找不到 Java 17+（JDK，需要包含 javac）。`n  可在 {0} 中写入 JAVA_HOME=D:\path\to\jdk-17；或设置 JAVA_HOME / DBMERGE_JAVA；或执行 build.ps1 -JavaHome <目录>。" -f $confPath)
+}
+if ($Reconfigure -or -not $buildConf.ContainsKey('JAVA_HOME') -or $jdkSource -eq '手动输入' -or (Normalize-PathInput $buildConf['JAVA_HOME']) -ne $jdk) {
+    Save-ConfValue 'JAVA_HOME' $jdk
 }
 
 $env:JAVA_HOME = $jdk
 $env:Path = (Join-Path $jdk 'bin') + ';' + $env:Path
 
-function Resolve-Maven {
+$mvnExe = ''
+$mvnSource = ''
+
+function Try-SetMaven([string]$value, [string]$source) {
+    $value = Normalize-PathInput $value
+    if (-not $value) { return $false }
+    try {
+        $leaf = Split-Path -Leaf $value
+        $candidates = New-Object System.Collections.Generic.List[string]
+        if ($leaf -ieq 'mvn.cmd' -or $leaf -ieq 'mvn') { $candidates.Add($value) }
+        elseif ($leaf -ieq 'bin') { $candidates.Add((Join-Path $value 'mvn.cmd')) }
+        else { $candidates.Add((Join-Path (Join-Path $value 'bin') 'mvn.cmd')) }
+        foreach ($cand in $candidates) {
+            if (Test-Path $cand) {
+                $script:mvnExe = $cand
+                $script:mvnSource = $source
+                return $true
+            }
+        }
+    }
+    catch {
+        return $false
+    }
+    return $false
+}
+
+if ($MavenHome) { [void](Try-SetMaven $MavenHome '参数 -MavenHome') }
+if (-not $Reconfigure -and $buildConf.ContainsKey('MAVEN_HOME')) {
+    if (-not (Try-SetMaven $buildConf['MAVEN_HOME'] 'build.conf')) {
+        Write-Warning "build.conf 中的 MAVEN_HOME 无效：$($buildConf['MAVEN_HOME'])（继续自动查找）"
+    }
+}
+if (-not $mvnExe) {
+    foreach ($homeVar in @($env:MAVEN_HOME, $env:M2_HOME)) {
+        if (Try-SetMaven $homeVar '环境变量 MAVEN_HOME/M2_HOME') { break }
+    }
+}
+if (-not $mvnExe) {
     $cmd = Get-Command mvn -ErrorAction SilentlyContinue
     if ($cmd) {
         $mvnPath = $cmd.Path
         if (-not $mvnPath) { $mvnPath = $cmd.Source }
-        if ($mvnPath) { return $mvnPath }
+        if ($mvnPath) { $mvnExe = $mvnPath; $mvnSource = 'PATH' }
     }
-    $candidates = New-Object System.Collections.Generic.List[string]
-    foreach ($homeVar in @($env:MAVEN_HOME, $env:M2_HOME)) {
-        if ($homeVar) { $candidates.Add((Join-Path $homeVar 'bin\mvn.cmd')) }
-    }
+}
+if (-not $mvnExe) {
     foreach ($drive in @('C:', 'D:', 'E:', 'F:', 'G:')) {
         $mavenRoot = "$drive\env\maven"
         if (Test-Path $mavenRoot) {
             Get-ChildItem $mavenRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-                $candidates.Add((Join-Path $_.FullName 'bin\mvn.cmd'))
+                [void](Try-SetMaven $_.FullName '自动查找')
             }
         }
     }
+}
+if (-not $mvnExe) {
     foreach ($base in @('C:\Program Files\Apache', 'C:\apache-maven', 'C:\tools', 'C:\Program Files\Apache\maven')) {
         if (Test-Path $base) {
             Get-ChildItem $base -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-                $candidates.Add((Join-Path $_.FullName 'bin\mvn.cmd'))
+                [void](Try-SetMaven $_.FullName '自动查找')
             }
         }
     }
-    foreach ($cand in $candidates) {
-        if (Test-Path $cand) { return $cand }
-    }
-    return $null
 }
-
-$mvnExe = Resolve-Maven
+if (-not $mvnExe -and $allowPrompt) {
+    while (-not $mvnExe) {
+        $typed = Read-UserInput "未找到 Maven。请输入 Maven 安装目录（含 bin\mvn.cmd，回车跳过）: "
+        if ($null -eq $typed -or $typed.Trim().Length -eq 0) { break }
+        if (Try-SetMaven $typed '手动输入') { break }
+        Write-Host "无效目录：$typed（需要包含 bin\mvn.cmd）" -ForegroundColor Red
+    }
+}
 if (-not $mvnExe) {
-    throw "找不到 Maven（mvn）。请安装 Maven 3.8+ 并加入 PATH，或设置 MAVEN_HOME / M2_HOME 后重试。下载：https://maven.apache.org/download.cgi"
+    throw ("找不到 Maven（3.8+）。`n  可在 {0} 中写入 MAVEN_HOME=D:\path\to\apache-maven；或设置 MAVEN_HOME / M2_HOME 并加入 PATH；或执行 build.ps1 -MavenHome <目录>。" -f $confPath)
 }
 $mvnBin = Split-Path -Parent $mvnExe
 $env:Path = $mvnBin + ';' + $env:Path
+$mvnHomeDetected = $mvnBin
+if ((Split-Path -Leaf $mvnBin) -ieq 'bin') { $mvnHomeDetected = Split-Path -Parent $mvnBin }
+if ($Reconfigure -or -not $buildConf.ContainsKey('MAVEN_HOME') -or $mvnSource -eq '手动输入' -or (Normalize-PathInput $buildConf['MAVEN_HOME']) -ne $mvnHomeDetected) {
+    Save-ConfValue 'MAVEN_HOME' $mvnHomeDetected
+}
 
 Write-Host ""
 Write-Host "== DBMerge 构建 ==" -ForegroundColor Cyan
@@ -151,6 +293,9 @@ Write-Host "   JDK      : $jdk"
 Write-Host "   Maven    : $mvnExe"
 Write-Host "   项目目录 : $root"
 Write-Host "   产出目录 : $dist"
+Write-Host "   JDK 来源 : $jdkSource"
+Write-Host "   Maven来源: $mvnSource"
+Write-Host "   配置文件 : $confPath"
 Write-Host ""
 
 Push-Location $root

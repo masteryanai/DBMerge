@@ -30,6 +30,9 @@ echo    build.bat                 full build with unit tests
 echo    build.bat -SkipTests      skip unit tests
 echo    build.bat -Online         force online Maven build
 echo    build.bat -RebuildJre     rebuild dist\jre
+echo    build.bat -JavaHome D:\jdk-17   use a specific JDK (saved to build.conf)
+echo    build.bat -MavenHome D:\apache-maven   use a specific Maven
+echo    build.bat -Reconfigure   ignore build.conf and detect again
 echo ============================================================
 echo.
 

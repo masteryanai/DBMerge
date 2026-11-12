@@ -17,3 +17,6 @@ desktop.ini
 data/
 *.bak
 *.key
+
+# ---- local build config ----
+build.conf

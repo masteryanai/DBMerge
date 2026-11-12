@@ -120,9 +120,22 @@ build.bat                  :: 完整构建（含单元测试）
 build.bat -SkipTests       :: 跳过单元测试
 build.bat -Online          :: 强制联网构建（新机器首次构建、本地 Maven 仓库缺依赖时使用）
 build.bat -RebuildJre      :: 重新生成 dist\jre
+build.bat -JavaHome D:\jdk-17   :: 指定 JDK 17（写入 build.conf，后续自动复用）
+build.bat -MavenHome D:\apache-maven   :: 指定 Maven 安装目录
+build.bat -Reconfigure     :: 忽略 build.conf，重新探测并覆盖配置
 ```
 
 构建失败时窗口会停留显示日志；自动化环境可设 `DBMERGE_NO_PAUSE=1` 关闭末尾暂停。若本机 `.m2` 没有依赖缓存，`build.ps1` 会先尝试离线构建，失败后自动联网重试。
+
+**JDK 17 / Maven 路径配置（`build.conf`）**：机器上装了多个 JDK、当前 `JAVA_HOME` 指向别的版本时，不需要改系统环境变量。首次构建若自动探测不到 JDK 17，会提示输入 JDK 目录，确认后写入项目根目录 `build.conf`（已加入 `.gitignore`，只影响本机）；之后每次构建优先使用其中的 `JAVA_HOME` / `MAVEN_HOME`，路径失效时会给出警告并重新自动查找/提示。也可以直接编辑 `build.conf`：
+
+```ini
+# DBMerge local build configuration (machine-specific, git-ignored)
+JAVA_HOME=D:\dev\jdk-17
+MAVEN_HOME=D:\dev\apache-maven-3.8.6
+```
+
+相关参数：`-JavaHome <目录>` / `-MavenHome <目录>` 临时指定并写回配置；`-Reconfigure` 忽略现有配置重新探测；自动化环境可设 `DBMERGE_NO_PROMPT=1` 禁用交互提示（探测失败直接报错退出）。
 
 构建完成后 `dist\` 结构如下（约 80MB，可整体复制到任意 Windows 机器直接运行）：
 
