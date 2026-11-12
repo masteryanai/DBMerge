@@ -8,11 +8,6 @@
     <div class="page-head">
         <div class="page-head__main">
             <h1><i class="bi bi-diagram-3"></i> 表结构比对</h1>
-            <div class="page-head__desc">
-                以<strong>基准库</strong>为期望状态，逐表比对待升级库（通常是旧库或其副本）的
-                字段、索引、约束与视图定义差异。确认差异后，可以<strong>导出 SQL 脚本</strong>由 DBA 审核执行，
-                也可以在界面上<strong>把差异同步到待升级库</strong>（演练时建议先同步到副本）。
-            </div>
         </div>
         <div class="page-head__actions">
             <button type="button" class="btn btn--ghost" id="btnGuide">
@@ -296,7 +291,7 @@
             profiles: /*[[${profileOptions}]]*/ []
         };
     </script>
-    <script defer th:src="@{/js/pages/schema.js}"></script>
+    <script defer th:src="@{/js/pages/schema.js(v=20261112c)}"></script>
 </main>
 </body>
 </html>

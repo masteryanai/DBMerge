@@ -5,6 +5,10 @@
     <div class="page-head">
         <div class="page-head__main">
             <h1><i class="bi bi-trash3"></i> 数据清理</h1>
+            <div class="page-head__warn" title="删除后无法恢复：比对结果、行明细与脚本都需要重新生成。建议先确认这些数据已经不再需要（例如对应的升级已经完成、脚本已经交付 DBA）。">
+                <i class="bi bi-exclamation-triangle"></i>
+                删除后无法恢复：比对结果、行明细与脚本都需要重新生成
+            </div>
         </div>
         <div class="page-head__actions">
             <button type="button" class="btn btn--ghost" id="btnRefresh">
@@ -16,7 +20,7 @@
         </div>
     </div>
 
-    <section class="card">
+    <section class="card" id="cleanupStatsCard">
         <div class="card__head">
             <div class="card__title"><i class="bi bi-hdd"></i> 空间概览</div>
         </div>
@@ -32,18 +36,13 @@
             <div class="cleanup-stat"><div class="cleanup-stat__label">运行中任务</div>
                 <div class="cleanup-stat__value" id="statJobs">-</div></div>
         </div>
-        <div class="alert alert--warn mt-12">
-            <i class="bi bi-exclamation-triangle"></i>
-            <div class="alert__body">
-                删除后无法恢复：比对结果、行明细与脚本都需要重新生成。建议先确认这些数据已经不再需要（例如对应的升级已经完成、脚本已经交付 DBA）。
-            </div>
-        </div>
     </section>
 
-    <section class="card">
-        <div class="card__head card__head--stack">
-            <div class="card__title"><i class="bi bi-folder2-open"></i> 可清理数据</div>
-            <div class="card__sub" id="categorySub">按分类查看和删除</div>
+    <section class="card" id="categoryCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-folder2-open"></i> 可清理数据
+                <span class="card__note">表结构差异快照与差异清单，删除后需要重新比对</span>
+            </div>
         </div>
         <div class="tabs tabs--card" id="categoryTabs"></div>
         <div class="cleanup-toolbar" id="categoryToolbar"></div>
@@ -52,10 +51,11 @@
         </div>
     </section>
 
-    <section class="card">
-        <div class="card__head card__head--stack">
-            <div class="card__title"><i class="bi bi-shield-exclamation"></i> 审计日志（建议保留）</div>
-            <div class="card__sub">工具对数据库的只读访问、拦截与写入审计，是「源库从未被修改」的追溯凭证</div>
+    <section class="card" id="auditCard">
+        <div class="card__head">
+            <div class="card__title"><i class="bi bi-shield-exclamation"></i> 审计日志（建议保留）
+                <span class="card__note">工具对数据库的只读访问、拦截与写入审计，是「源库从未被修改」的追溯凭证</span>
+            </div>
             <div class="card__tools">
                 <button type="button" class="btn btn--ghost btn--danger-text" id="btnAuditClear">
                     <i class="bi bi-trash3"></i> 清空审计日志
@@ -65,6 +65,6 @@
         <div id="auditBody"></div>
     </section>
 
-    <script defer th:src="@{/js/pages/cleanup.js}"></script>
+    <script defer th:src="@{/js/pages/cleanup.js(v=20261112c)}"></script>
 </main>
 </html>

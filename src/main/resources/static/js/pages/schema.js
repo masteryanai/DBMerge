@@ -1186,7 +1186,13 @@
             icon: 'bi-question-circle',
             size: 'modal--wide',
             body:
-                '<div class="field__label mb-8">四个步骤</div>' +
+                '<div class="field__label mb-8">这个页面做什么</div>' +
+                '<p class="fs-12" style="line-height:1.9;margin:0 0 4px">' +
+                '以<strong>基准库</strong>为期望状态，逐表比对待升级库（通常是旧库或其副本）的' +
+                '字段、索引、约束与视图定义差异。确认差异后，可以<strong>导出 SQL 脚本</strong>由 DBA 审核执行，' +
+                '也可以在界面上<strong>把差异同步到待升级库</strong>（演练时建议先同步到副本）。' +
+                '</p>' +
+                '<div class="field__label mt-16 mb-8">四个步骤</div>' +
                 '<ol class="fs-12" style="padding-left:18px;line-height:1.9">' +
                 '<li><strong>选择连接</strong>：基准库（只读采集），待升级库 = 旧库或其副本（界面执行只写它）。</li>' +
                 '<li><strong>开始比对</strong>：后台任务读取两边全部表 / 视图的字段、索引、约束与定义。</li>' +

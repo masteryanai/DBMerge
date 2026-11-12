@@ -8,11 +8,6 @@
     <div class="page-head">
         <div class="page-head__main">
             <h1><i class="bi bi-table"></i> 数据比对</h1>
-            <div class="page-head__desc">
-                以主键（或唯一键）逐行比对<strong>基准库</strong>与<strong>待升级库</strong>的数据差异，区分
-                <strong>待插入行、待更新行、待删除行</strong>。差异明细写入本地文件，界面按页查看；
-                可以导出为 SQL 脚本，也可以把差异同步到待升级库（演练时建议先同步到旧库副本）。
-            </div>
         </div>
         <div class="page-head__actions">
             <button type="button" class="btn btn--ghost" id="btnGuide">
@@ -324,7 +319,7 @@
             profiles: /*[[${profileOptions}]]*/ []
         };
     </script>
-    <script defer th:src="@{/js/pages/data.js(v=20261110b)}"></script>
+    <script defer th:src="@{/js/pages/data.js(v=20261112c)}"></script>
 </main>
 </body>
 </html>

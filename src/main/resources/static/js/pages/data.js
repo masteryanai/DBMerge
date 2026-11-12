@@ -1061,7 +1061,13 @@
             size: 'modal--wide',
             showFooter: false,
             body:
-                '<div class="field__label mb-8">比对原理</div>' +
+                '<div class="field__label mb-8">这个页面做什么</div>' +
+                '<p class="fs-12" style="line-height:1.9;margin:0 0 4px">' +
+                '以主键（或唯一键）逐行比对<strong>基准库</strong>与<strong>待升级库</strong>的数据差异，区分' +
+                '<strong>待插入行、待更新行、待删除行</strong>。差异明细写入本地文件，界面按页查看；' +
+                '可以导出为 SQL 脚本，也可以把差异同步到待升级库（演练时建议先同步到旧库副本）。' +
+                '</p>' +
+                '<div class="field__label mt-16 mb-8">比对原理</div>' +
                 '<ul class="fs-12" style="padding-left:18px;line-height:1.9">' +
                 '<li>以<strong>主键 / 全非空唯一键</strong>为基准，把两边数据排序后做流式归并比对，内存占用小。</li>' +
                 '<li><span class="badge badge--soft-ok">+</span> 新增行：基准库有、待升级库没有；' +

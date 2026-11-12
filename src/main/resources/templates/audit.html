@@ -30,6 +30,7 @@
 
     <div class="card">
         <div class="toolbar toolbar--single">
+            <label class="toolbar__label" for="auditFile">审计文件</label>
             <select class="select" id="auditFile" title="审计文件" aria-label="审计文件" style="flex:0 1 300px;min-width:220px;">
                 <option th:each="f : ${files}" th:value="${f.name}"
                         th:text="${f.name + '（' + f.sizeText + '）'}">audit.jsonl</option>

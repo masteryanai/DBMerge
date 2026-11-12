@@ -9,7 +9,9 @@
     const state = {
         summary: null,
         activeKey: null,
-        selected: {} // categoryKey -> Set(ids)
+        selected: {}, // categoryKey -> Set(ids)
+        auditPage: 0,
+        auditPageSize: 8
     };
 
     /* ------------------------------------------------------------ rendering */
@@ -77,7 +79,8 @@
         const ids = new Set((cat.items || []).map((i) => i.id));
         Array.from(selected).forEach((id) => { if (!ids.has(id)) selected.delete(id); });
 
-        $('categorySub').textContent = cat.description || '';
+        const sub = $('categorySub');
+        if (sub) sub.textContent = cat.description || '';
         $('categoryToolbar').innerHTML = ''
             + '<div class="cleanup-toolbar__info">共 <b>' + num(cat.count) + '</b> 项 · 占用 <b>' + bytes(cat.bytes) + '</b>'
             + ' · 已选 <b class="js-selected-count">' + selected.size + '</b> 项</div>'
@@ -196,27 +199,25 @@
         });
     }
 
+    function auditPageSize() {
+        const host = $('auditBody');
+        const card = $('auditCard');
+        const avail = host ? host.clientHeight : 0;
+        const size = avail ? Math.max(3, Math.floor((avail - 34 - 38) / 30)) : state.auditPageSize;
+        state.auditPageSize = Math.min(200, Math.max(3, size));
+        return state.auditPageSize;
+    }
+
     function renderAudit() {
         const cat = categoryOf('audit');
+        const host = $('auditBody');
         if (!cat) {
-            $('auditBody').innerHTML = '';
+            host.innerHTML = '';
             return;
         }
-        if (!cat.items || !cat.items.length) {
-            $('auditBody').innerHTML = '<div class="empty"><div class="empty__icon"><i class="bi bi-shield-check"></i></div><div class="empty__title">暂无审计日志</div></div>';
-            return;
-        }
-        $('auditBody').innerHTML = '<div class="table-wrap"><table class="table table--dense"><thead><tr>'
-            + '<th>文件名</th><th style="width:150px">日期</th><th style="width:110px">大小</th>'
-            + '</tr></thead><tbody>'
-            + cat.items.map((item) => (
-                '<tr><td class="mono fs-12">' + esc(item.title) + '</td>'
-                + '<td class="muted fs-12">' + esc(item.createdAtText || '-') + '</td>'
-                + '<td class="muted fs-12">' + bytes(item.bytes) + '</td></tr>'
-            )).join('')
-            + '</tbody></table></div>';
-        const btn = $('btnAuditClear');
-        btn.onclick = () => {
+        const clearBtn = $('btnAuditClear');
+        clearBtn.onclick = () => {
+            if (!cat.items || !cat.items.length) { DBM.toast('暂无审计日志可清空', 'info'); return; }
             DBM.confirm({
                 title: '清空审计日志',
                 message: '将删除全部 ' + num(cat.count) + ' 个审计日志文件，约释放 ' + bytes(cat.bytes) + '。',
@@ -229,6 +230,57 @@
                 post('/api/cleanup/delete', { category: 'audit', ids: cat.items.map((i) => i.id) }).then(afterDelete);
             });
         };
+        if (!cat.items || !cat.items.length) {
+            host.innerHTML = '<div class="empty"><div class="empty__icon"><i class="bi bi-shield-check"></i></div><div class="empty__title">暂无审计日志</div></div>';
+            return;
+        }
+        const size = auditPageSize();
+        const total = cat.items.length;
+        const pages = Math.max(1, Math.ceil(total / size));
+        if (state.auditPage >= pages) state.auditPage = pages - 1;
+        if (state.auditPage < 0) state.auditPage = 0;
+        const start = state.auditPage * size;
+        const rows = cat.items.slice(start, start + size);
+        host.innerHTML = '<div class="table-wrap cleanup-audit-table"><table class="table table--dense"><thead><tr>'
+            + '<th>文件名</th><th style="width:150px">日期</th><th style="width:110px">大小</th>'
+            + '</tr></thead><tbody>'
+            + rows.map((item) => (
+                '<tr><td class="mono fs-12">' + esc(item.title) + '</td>'
+                + '<td class="muted fs-12">' + esc(item.createdAtText || '-') + '</td>'
+                + '<td class="muted fs-12">' + bytes(item.bytes) + '</td></tr>'
+            )).join('')
+            + '</tbody></table></div>'
+            + '<div class="cleanup-pager">'
+            + '<span class="muted fs-12">共 ' + total + ' 条</span>'
+            + '<div class="cleanup-pager__nav">'
+            + '<button type="button" class="btn btn--ghost btn--xs" data-audit-page="' + (state.auditPage - 1) + '"'
+            + (state.auditPage <= 0 ? ' disabled' : '') + '><i class="bi bi-chevron-left"></i> 上一页</button>'
+            + '<span class="fs-12">' + (state.auditPage + 1) + ' / ' + pages + '</span>'
+            + '<button type="button" class="btn btn--ghost btn--xs" data-audit-page="' + (state.auditPage + 1) + '"'
+            + (state.auditPage >= pages - 1 ? ' disabled' : '') + '>下一页 <i class="bi bi-chevron-right"></i></button>'
+            + '</div></div>';
+        host.querySelectorAll('[data-audit-page]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const p = Number(btn.getAttribute('data-audit-page'));
+                if (Number.isFinite(p)) { state.auditPage = p; renderAudit(); }
+            });
+        });
+    }
+
+    let auditResizeRaf = null;
+    function watchAuditResize() {
+        if (typeof ResizeObserver !== 'function') return;
+        const target = $('auditCard');
+        if (!target) return;
+        const ro = new ResizeObserver(() => {
+            if (auditResizeRaf) return;
+            auditResizeRaf = requestAnimationFrame(() => {
+                auditResizeRaf = null;
+                const before = state.auditPageSize;
+                if (auditPageSize() !== before) renderAudit();
+            });
+        });
+        ro.observe(target);
     }
 
     /* -------------------------------------------------------------- actions */
@@ -299,6 +351,7 @@
 
     function boot() {
         bindActions();
+        watchAuditResize();
         load();
     }
 })();
