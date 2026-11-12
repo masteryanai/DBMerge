@@ -45,7 +45,8 @@
     }
 
     function profileLabel(profile) {
-        return DBM.profileLabel ? DBM.profileLabel(profile) : (profile.name || profile.id);
+        if (DBM.profileOptionLabel) return DBM.profileOptionLabel(profile);
+        return profile.name || profile.id;
     }
 
     function findProfile(id) {

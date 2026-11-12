@@ -37,7 +37,7 @@
             dbType: p.dbType,
             database: p.database,
             readOnly: p.readOnly,
-            label: DBM.profileLabel(p)
+            label: DBM.profileOptionLabel(p)
         }));
         const fill = (selId, pick) => {
             const sel = $(selId);

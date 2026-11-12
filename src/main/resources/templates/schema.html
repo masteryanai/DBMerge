@@ -7,7 +7,14 @@
     <!-- ============================== 页头 ============================== -->
     <div class="page-head">
         <div class="page-head__main">
-            <h1><i class="bi bi-diagram-3"></i> 表结构比对</h1>
+            <div class="page-head__row">
+                <h1><i class="bi bi-diagram-3"></i> 表结构比对</h1>
+                <div class="page-head__note"
+                     title="连接层：基准库（以及任何「旧库」角色）JDBC 连接被包装为只读代理，写语句在发出前被拒绝；语句层：SQL 静态分析仅放行 SELECT / WITH 等只读语句；操作层：目标库若属于受保护库，任何同步都会被强制拦截。">
+                    <i class="bi bi-shield-check"></i>
+                    <span>三层只读保护：连接层只读代理 · 语句层仅放行 SELECT/WITH · 操作层拦截受保护库写入</span>
+                </div>
+            </div>
         </div>
         <div class="page-head__actions">
             <button type="button" class="btn btn--ghost" id="btnGuide">
@@ -29,7 +36,7 @@
             </div>
         </div>
         <div class="card__body">
-            <div class="form-grid">
+            <div class="form-grid form-grid--three">
                 <div class="field">
                     <label class="field__label" for="oldProfile">基准库（期望状态）<span class="req">*</span></label>
                     <select class="select" id="oldProfile"></select>
@@ -93,7 +100,7 @@
             <div class="card__title"><i class="bi bi-signpost-split"></i> 使用流程</div>
         </div>
         <div class="card__body">
-            <div class="form-grid">
+            <div class="form-grid form-grid--four">
                 <div class="field">
                     <div class="field__label"><span class="badge badge--brand">1</span> 选择基准库与待升级库</div>
                     <div class="field__hint">基准库（期望状态）；待升级库 = 旧库或旧库副本。</div>
@@ -109,15 +116,6 @@
                 <div class="field">
                     <div class="field__label"><span class="badge badge--brand">4</span> 导出或执行</div>
                     <div class="field__hint">导出脚本交 DBA 执行；或经二次确认后把差异同步到待升级库（建议先同步副本演练）。</div>
-                </div>
-            </div>
-            <div class="alert alert--info mt-16">
-                <i class="bi bi-shield-check"></i>
-                <div class="alert__body">
-                    <div class="alert__title">三层只读保护</div>
-                    连接层：基准库（以及任何「旧库」角色）JDBC 连接被包装为只读代理，写语句在发出前被拒绝；
-                    语句层：SQL 静态分析仅放行 SELECT / WITH 等只读语句；
-                    操作层：目标库若属于受保护库，任何同步都会被强制拦截。
                 </div>
             </div>
         </div>
@@ -291,7 +289,7 @@
             profiles: /*[[${profileOptions}]]*/ []
         };
     </script>
-    <script defer th:src="@{/js/pages/schema.js(v=20261112c)}"></script>
+    <script defer th:src="@{/js/pages/schema.js(v=20261112d)}"></script>
 </main>
 </body>
 </html>

@@ -114,7 +114,7 @@
         const opts = profiles.map(p => ({
             id: p.id,
             role: p.role,
-            label: DBM.profileLabel(p),
+            label: DBM.profileOptionLabel(p),
             readOnly: p.readOnly === true
         }));
         if (!opts.length) {

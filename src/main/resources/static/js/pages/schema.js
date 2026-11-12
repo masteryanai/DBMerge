@@ -137,7 +137,7 @@
         const newSel = $('newProfile');
         const opts = profiles.map(p => ({
             id: p.id,
-            label: DBM.profileLabel(p),
+            label: DBM.profileOptionLabel(p),
             role: p.role,
             db: p.database,
             readOnly: p.readOnly === true

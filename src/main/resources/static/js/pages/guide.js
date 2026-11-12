@@ -89,10 +89,7 @@
     function optionList(items, selectedId, emptyLabel) {
         const rows = ['<option value="">' + esc(emptyLabel || '请选择…') + '</option>'];
         (items || []).forEach((p) => {
-            const label = (p.roleShortLabel ? '[' + p.roleShortLabel + '] ' : '')
-                + (p.name || p.id)
-                + (p.database ? ' · ' + p.database : '')
-                + (p.dbType ? ' · ' + p.dbType : '');
+            const label = DBM.profileOptionLabel ? DBM.profileOptionLabel(p) : (p.name || p.id);
             rows.push('<option value="' + esc(p.id) + '"' + (p.id === selectedId ? ' selected' : '') + '>'
                 + esc(label) + '</option>');
         });

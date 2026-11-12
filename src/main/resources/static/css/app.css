@@ -5915,4 +5915,63 @@ body.page-audit .page-head { flex: 0 0 auto; margin-bottom: 8px; }
 .page-audit .table-wrap { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; }
 .page-audit .table-wrap thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
 
+/* ===== 仪表盘最近比对行：徽标与行边框不再重叠（m18299） ===== */
+.dash-main .table--dense .dash-row > td {
+    height: 44px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    vertical-align: middle;
+}
+.dash-main .table--dense .dash-row .dash-compare {
+    min-height: 20px;
+    line-height: 20px;
+}
+.dash-main .table--dense .dash-row .dash-compare .badge {
+    height: 18px;
+    line-height: 18px;
+    padding: 0 6px;
+    font-size: 10px;
+}
+.dash-main .table--dense .dash-row .fs-11 {
+    line-height: 15px;
+    margin-top: 1px;
+}
+
+/* ===== 表结构比对：页头只读说明与标题同行居中（m18299） ===== */
+.page-head__row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+}
+.page-head__row > h1 { flex: 0 0 auto; }
+.page-head__note {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    color: var(--muted);
+    font-size: 12.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.page-head__note i { color: var(--brand); flex: 0 0 auto; }
+
+/* ===== 等分表单网格 ===== */
+.form-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.form-grid--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+@media (max-width: 1280px) {
+    .form-grid--four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 980px) {
+    .form-grid--three,
+    .form-grid--four { grid-template-columns: minmax(0, 1fr); }
+    .page-head__row { flex-wrap: wrap; }
+    .page-head__note { justify-content: flex-start; white-space: normal; }
+}
+
 

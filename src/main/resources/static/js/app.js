@@ -573,6 +573,39 @@
         return parts.join(' · ');
     };
 
+    // 去掉连接名末尾的括号描述（「scc（旧库 · 待升级）」→「scc」）
+    DBM.stripTrailingBracket = function (text) {
+        var s = String(text == null ? '' : text).trim();
+        if (!s) return s;
+        var pairs = { '）': '（', ')': '(' };
+        var close = s.charAt(s.length - 1);
+        var open = pairs[close];
+        if (!open) return s;
+        var depth = 0;
+        for (var i = s.length - 1; i >= 0; i--) {
+            var ch = s.charAt(i);
+            if (ch === close) {
+                depth++;
+            } else if (ch === open) {
+                depth--;
+                if (depth === 0) {
+                    var head = s.slice(0, i).trim();
+                    return head || s;
+                }
+            }
+        }
+        return s;
+    };
+
+    // 下拉选项专用：只保留「角色标签 + 连接名」，不再拼接库名/类型等冗长说明
+    DBM.profileOptionLabel = function (profile) {
+        if (!profile) return '-';
+        var p = profile;
+        var name = DBM.stripTrailingBracket(p.displayName || p.name || p.id || '未命名连接');
+        var tag = p.roleShortLabel || DBM.roleTag(p.role);
+        return tag ? '[' + tag + '] ' + name : name;
+    };
+
     DBM.profileLockBadge = function (profile) {
         if (!profile) return '';
         return profile.readOnly
