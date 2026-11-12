@@ -1,10 +1,10 @@
-<#
+﻿<#
 .SYNOPSIS
     DBMerge 一键构建脚本：编译打包，并把可交付产物同步到 dist 目录。
 
 .DESCRIPTION
     每次构建完成后自动完成以下动作：
-      1. mvn -o clean package  （离线构建，含单元测试）
+      1. mvn clean package  （优先离线构建；本机缺依赖时自动联网重试，含单元测试）
       2. 复制 target\dbmerge.jar -> dist\dbmerge.jar
       3. 复制 packaging\run.bat -> dist\run.bat
       4. 复制 README.md         -> dist\README.md
@@ -21,15 +21,20 @@
 .PARAMETER NoJre
     不生成/不更新 dist\jre（只同步 jar 与脚本）。
 
+.PARAMETER Online
+    强制联网构建（跳过 -o 离线模式）。新机器首次构建、本地 Maven 仓库缺少依赖时使用。
+
 .EXAMPLE
     .\build.ps1
     .\build.ps1 -SkipTests
     .\build.ps1 -RebuildJre
+    .\build.ps1 -Online
 #>
 param(
     [switch]$SkipTests,
     [switch]$RebuildJre,
-    [switch]$NoJre
+    [switch]$NoJre,
+    [switch]$Online
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,49 +42,138 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dist = Join-Path $root 'dist'
 $jdk = ''
-# 依次探测常见 JDK 17+ 位置（不再写死单个路径，换机器/换盘符也能找到）
-$candidates = @()
-if ($env:JAVA_HOME) { $candidates += (Join-Path $env:JAVA_HOME 'bin\java.exe') }
-$candidates += @(
-    'C:\env\java\jdk17\bin\java.exe',
-    'C:\env\java\java17\bin\java.exe',
-    'C:\Program Files\Java\jdk-17\bin\java.exe',
-    'C:\Program Files\Eclipse Adoptium\jdk-17\bin\java.exe'
-)
-foreach ($drive in @('C:', 'D:', 'E:', 'F:', 'G:')) {
-    $candidates += @(
-        "$drive\env\java\jdk17\bin\java.exe",
-        "$drive\env\java\java17\bin\java.exe"
-    )
+
+function Test-JdkDir([string]$dir) {
+    if (-not $dir) { return $false }
+    $java = Join-Path $dir 'bin\java.exe'
+    $javac = Join-Path $dir 'bin\javac.exe'
+    if (-not (Test-Path $java) -or -not (Test-Path $javac)) { return $false }
+    $oldPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $verLine = (& $java -version 2>&1 | Select-Object -First 1 | Out-String)
+    }
+    finally {
+        $ErrorActionPreference = $oldPref
+    }
+    if ($verLine -match 'version "(\d+)') { return ([int]$Matches[1] -ge 17) }
+    return $false
 }
-foreach ($c in $candidates) {
-    if (-not (Test-Path $c)) { continue }
-    $verLine = (& $c -version 2>&1 | Select-Object -First 1 | Out-String)
-    if ($verLine -match 'version "(\d+)') {
-        if ([int]$Matches[1] -ge 17) { $jdk = Split-Path -Parent (Split-Path -Parent $c); break }
+
+$jdkCandidates = New-Object System.Collections.Generic.List[string]
+if ($env:DBMERGE_JAVA) {
+    $cand = Split-Path -Parent $env:DBMERGE_JAVA
+    if ((Split-Path -Leaf $cand) -ieq 'bin') { $cand = Split-Path -Parent $cand }
+    $jdkCandidates.Add($cand)
+}
+if ($env:JAVA_HOME) { $jdkCandidates.Add($env:JAVA_HOME) }
+foreach ($drive in @('C:', 'D:', 'E:', 'F:', 'G:')) {
+    $envJava = "$drive\env\java"
+    if (Test-Path $envJava) {
+        Get-ChildItem $envJava -Directory -ErrorAction SilentlyContinue | ForEach-Object { $jdkCandidates.Add($_.FullName) }
     }
 }
-if (-not $jdk -or -not (Test-Path (Join-Path $jdk 'bin\java.exe'))) {
-    throw "找不到 Java 17+（JDK）。请设置 JAVA_HOME 指向 JDK 17+，或修改本脚本中的 `$jdk 变量。"
+foreach ($pattern in @(
+    'C:\Program Files\Java\jdk*',
+    'C:\Program Files\Eclipse Adoptium\jdk*',
+    'C:\Program Files\Microsoft\jdk*',
+    'C:\Program Files\Amazon Corretto\jdk*',
+    'C:\Program Files\Zulu\zulu*',
+    "$env:LOCALAPPDATA\Programs\Eclipse Adoptium\jdk*",
+    "$env:USERPROFILE\.jdks\*"
+)) {
+    Get-Item $pattern -ErrorAction SilentlyContinue | ForEach-Object {
+        if ($_.PSIsContainer) { $jdkCandidates.Add($_.FullName) }
+    }
+}
+$pathJava = Get-Command java -ErrorAction SilentlyContinue
+if ($pathJava) {
+    $pathJavaPath = $pathJava.Path
+    if (-not $pathJavaPath) { $pathJavaPath = $pathJava.Source }
+    if ($pathJavaPath) {
+        $cand = Split-Path -Parent $pathJavaPath
+        if ((Split-Path -Leaf $cand) -ieq 'bin') { $cand = Split-Path -Parent $cand }
+        $jdkCandidates.Add($cand)
+    }
+}
+foreach ($cand in $jdkCandidates) {
+    if (Test-JdkDir $cand) { $jdk = $cand; break }
+}
+if (-not $jdk) {
+    throw "找不到 Java 17+（JDK，需要包含 javac）。请安装 JDK 17，或设置 JAVA_HOME / DBMERGE_JAVA 指向 JDK 目录后重试。"
 }
 
 $env:JAVA_HOME = $jdk
 $env:Path = (Join-Path $jdk 'bin') + ';' + $env:Path
 
+function Resolve-Maven {
+    $cmd = Get-Command mvn -ErrorAction SilentlyContinue
+    if ($cmd) {
+        $mvnPath = $cmd.Path
+        if (-not $mvnPath) { $mvnPath = $cmd.Source }
+        if ($mvnPath) { return $mvnPath }
+    }
+    $candidates = New-Object System.Collections.Generic.List[string]
+    foreach ($homeVar in @($env:MAVEN_HOME, $env:M2_HOME)) {
+        if ($homeVar) { $candidates.Add((Join-Path $homeVar 'bin\mvn.cmd')) }
+    }
+    foreach ($drive in @('C:', 'D:', 'E:', 'F:', 'G:')) {
+        $mavenRoot = "$drive\env\maven"
+        if (Test-Path $mavenRoot) {
+            Get-ChildItem $mavenRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                $candidates.Add((Join-Path $_.FullName 'bin\mvn.cmd'))
+            }
+        }
+    }
+    foreach ($base in @('C:\Program Files\Apache', 'C:\apache-maven', 'C:\tools', 'C:\Program Files\Apache\maven')) {
+        if (Test-Path $base) {
+            Get-ChildItem $base -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                $candidates.Add((Join-Path $_.FullName 'bin\mvn.cmd'))
+            }
+        }
+    }
+    foreach ($cand in $candidates) {
+        if (Test-Path $cand) { return $cand }
+    }
+    return $null
+}
+
+$mvnExe = Resolve-Maven
+if (-not $mvnExe) {
+    throw "找不到 Maven（mvn）。请安装 Maven 3.8+ 并加入 PATH，或设置 MAVEN_HOME / M2_HOME 后重试。下载：https://maven.apache.org/download.cgi"
+}
+$mvnBin = Split-Path -Parent $mvnExe
+$env:Path = $mvnBin + ';' + $env:Path
+
 Write-Host ""
 Write-Host "== DBMerge 构建 ==" -ForegroundColor Cyan
 Write-Host "   JDK      : $jdk"
+Write-Host "   Maven    : $mvnExe"
 Write-Host "   项目目录 : $root"
 Write-Host "   产出目录 : $dist"
 Write-Host ""
 
 Push-Location $root
 try {
-    $mvnArgs = @('-o', 'clean', 'package')
-    if ($SkipTests) { $mvnArgs += '-DskipTests' }
-    Write-Host "==> mvn $($mvnArgs -join ' ')" -ForegroundColor Cyan
-    & mvn @mvnArgs
-    if ($LASTEXITCODE -ne 0) { throw "Maven 构建失败（退出码 $LASTEXITCODE）" }
+    $extraArgs = @()
+    if ($SkipTests) { $extraArgs += '-DskipTests' }
+    $baseArgs = @('clean', 'package') + $extraArgs
+    if ($Online) {
+        Write-Host "==> mvn $($baseArgs -join ' ')（联网）" -ForegroundColor Cyan
+        & $mvnExe @baseArgs
+        if ($LASTEXITCODE -ne 0) { throw "Maven 构建失败（退出码 $LASTEXITCODE）" }
+    }
+    else {
+        $mvnArgs = @('-o') + $baseArgs
+        Write-Host "==> mvn $($mvnArgs -join ' ')（优先离线）" -ForegroundColor Cyan
+        & $mvnExe @mvnArgs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "   [提示] 离线构建失败，可能是本机缺少 Maven 依赖缓存；自动改为联网重试…" -ForegroundColor Yellow
+            Write-Host "==> mvn $($baseArgs -join ' ')（联网）" -ForegroundColor Cyan
+            & $mvnExe @baseArgs
+            if ($LASTEXITCODE -ne 0) { throw "Maven 构建失败（退出码 $LASTEXITCODE）。请检查网络、代理或 Maven 配置。" }
+        }
+    }
 }
 finally {
     Pop-Location

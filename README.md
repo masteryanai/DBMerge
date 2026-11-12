@@ -103,7 +103,7 @@ Get-Content .\.verify\run\app17.log -Tail 50
 如果本机默认 `java` 是 Java 11（或其他项目占用了 `JAVA_HOME`），直接用 `java -jar target\dbmerge.jar` 会报 `UnsupportedClassVersionError: class file version 61.0`。为此项目提供了一个构建脚本，**每次编译完成后自动把可交付产物同步到 `dist\` 目录**：
 
 ```powershell
-# 完整构建（含 198 个单元测试）+ 同步 dist + 生成精简 JRE
+# 完整构建（含全部单元测试）+ 同步 dist + 生成精简 JRE
 .\build.ps1
 
 # 快速构建（跳过测试）
@@ -112,6 +112,17 @@ Get-Content .\.verify\run\app17.log -Tail 50
 # 强制重新生成 dist\jre
 .\build.ps1 -RebuildJre
 ```
+
+**其他终端 / 新机器（cmd）**：根目录另提供 `build.bat`，可直接双击或在任意 cmd / 终端执行；它会先定位 JDK 17+ 与 Maven（支持 `JAVA_HOME`、`DBMERGE_JAVA`、`MAVEN_HOME`/`M2_HOME` 与常见安装目录，找不到会给出明确提示），再把参数原样传给 `build.ps1`：
+
+```bat
+build.bat                  :: 完整构建（含单元测试）
+build.bat -SkipTests       :: 跳过单元测试
+build.bat -Online          :: 强制联网构建（新机器首次构建、本地 Maven 仓库缺依赖时使用）
+build.bat -RebuildJre      :: 重新生成 dist\jre
+```
+
+构建失败时窗口会停留显示日志；自动化环境可设 `DBMERGE_NO_PAUSE=1` 关闭末尾暂停。若本机 `.m2` 没有依赖缓存，`build.ps1` 会先尝试离线构建，失败后自动联网重试。
 
 构建完成后 `dist\` 结构如下（约 80MB，可整体复制到任意 Windows 机器直接运行）：
 
