@@ -144,7 +144,7 @@ public class MergeGuideService {
             throw new IllegalArgumentException("未知步骤：" + stageText);
         }
         if (target == MergeGuide.Stage.PREPARE) {
-            throw new IllegalArgumentException("只能回退到「结构合并」或「数据合并」；如需更换数据库请新建合并引导。");
+            // 允许从「选择基准库」回退到准备步骤，以便重新选择源库/副本；已生成的比对结果会按后续分支清理。
         }
         MergeGuide.Stage current = guide.getStage() == null ? MergeGuide.Stage.PREPARE : guide.getStage();
         if (target.ordinal() >= current.ordinal()) {

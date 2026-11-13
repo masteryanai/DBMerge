@@ -273,6 +273,7 @@
 
     function stepsFor(guide) {
         const steps = [{ key: 'prepare', title: guide.mode === 'HISTORY' ? '选择历史结果' : '准备数据库' }];
+        if (guide.mode !== 'HISTORY') steps.push({ key: 'baseline', title: '选择基准库' });
         if (needStructureStep(guide)) steps.push({ key: 'structure', title: '结构合并' });
         steps.push({ key: 'data', title: '数据合并' });
         steps.push({ key: 'done', title: '导出脚本' });
@@ -281,7 +282,7 @@
 
     function activeKey(guide) {
         const steps = stepsFor(guide);
-        const map = { PREPARE: 'prepare', STRUCTURE: 'structure', DATA: 'data', DONE: 'done' };
+        const map = { PREPARE: 'prepare', BASELINE: 'baseline', STRUCTURE: 'structure', DATA: 'data', DONE: 'done' };
         let key = map[guide.stage] || 'prepare';
         if (key === 'structure' && !needStructureStep(guide)) key = 'data';
         if (!steps.some((s) => s.key === key)) key = steps[0].key;
@@ -289,7 +290,12 @@
     }
 
     function stepDone(guide, key) {
-        if (key === 'prepare') return !!(guide.targetProfileId && guide.baselineProfileId);
+        if (key === 'prepare') {
+            return guide.mode === 'HISTORY'
+                ? !!(guide.targetProfileId && guide.baselineProfileId)
+                : !!guide.targetProfileId;
+        }
+        if (key === 'baseline') return !!(guide.targetProfileId && guide.baselineProfileId);
         if (key === 'structure') return !!(guide.schemaScriptReady || guide.schemaExecuted);
         if (key === 'data') return !!(guide.dataScriptReady || guide.dataExecuted);
         if (key === 'done') return !!guide.exportedAt;
@@ -298,6 +304,7 @@
 
     function stageForStep(key) {
         if (key === 'prepare') return 'PREPARE';
+        if (key === 'baseline') return 'BASELINE';
         if (key === 'structure') return 'STRUCTURE';
         if (key === 'data') return 'DATA';
         return 'DONE';
@@ -311,7 +318,9 @@
         const needCompare = key === 'structure' || key === 'data';
         const message = needCompare
             ? '回退会自动重新比对：旧的比对结果、已生成的脚本与最终脚本都会作废；如果此前已执行过合并，将以目标库当前状态重新比对。确认回退吗？'
-            : '回退到准备步骤会作废后续的结构/数据比对结果与脚本。确认回退吗？';
+            : (key === 'prepare'
+                ? '回退到准备步骤会作废后续的结构/数据比对结果与脚本。确认回退吗？'
+                : '回退到「' + target.title + '」会作废后续的结构/数据比对结果与脚本。确认回退吗？');
         DBM.confirm({
             title: '回退到「' + target.title + '」',
             message: message,
@@ -361,6 +370,7 @@
         }
         const key = activeKey(state.guide);
         if (key === 'prepare') renderPrepare();
+        else if (key === 'baseline') renderBaseline();
         else if (key === 'structure') renderStructure();
         else if (key === 'data') renderData();
         else renderDone();
@@ -423,17 +433,18 @@
                 + '  <div class="guide-field" style="grid-column:1/-1"><label>备份文件路径（服务器视角，可留空）</label>'
                 + '    <input class="input input--mono" id="gBackupFilePath" placeholder="留空 = 实例默认备份目录\\dbmerge_<库名>_<时间戳>.bak" value="' + esc(guide.backupFilePath || '') + '">'
                 + '    <div class="muted">物理备份还原（BACKUP WITH COPY_ONLY → RESTORE WITH MOVE），保留排序规则/文件组等设置。</div></div>'
-                + '</div>'
-                + '<div class="guide-actions guide-actions--split">'
-                + '  <span class="guide-actions__hint" id="gCopyHint"></span>'
-                + '  <div class="guide-actions__right">'
-                + (copyDone
-                    ? '<button type="button" class="btn btn--primary" id="gBtnPrepareNext">下一步：结构合并 <i class="bi bi-arrow-right"></i></button>'
-                    : '<button type="button" class="btn btn--ghost" id="gBtnPreflight"><i class="bi bi-clipboard-check"></i> 预检查</button>'
-                      + '<button type="button" class="btn btn--primary" id="gBtnCopy"><i class="bi bi-files"></i> 开始备份还原</button>')
-                + '  </div>'
-                + '</div>'
-                + '<div id="gCopyPlan"></div>'
+                + '</div>')
+            + '<div class="guide-actions guide-actions--split">'
+            + '  <span class="guide-actions__hint" id="gCopyHint"></span>'
+            + '  <div class="guide-actions__right">'
+            + (copyDone
+                ? '<button type="button" class="btn btn--primary" id="gBtnPrepareNext">下一步：选择基准库 <i class="bi bi-arrow-right"></i></button>'
+                : '<button type="button" class="btn btn--ghost" id="gBtnPreflight"><i class="bi bi-clipboard-check"></i> 预检查</button>'
+                  + '<button type="button" class="btn btn--primary" id="gBtnCopy"><i class="bi bi-files"></i> 开始备份还原</button>')
+            + '  </div>'
+            + '</div>'
+            + (copyDone ? '' :
+                '<div id="gCopyPlan"></div>'
                 + '<div class="progress progress--thick hidden" id="gCopyProgress"><div class="progress__bar" id="gCopyBar" style="width:0%"></div></div>'
                 + '<div class="muted fs-12" id="gCopyLog"></div>')
             + '</div>';
@@ -597,17 +608,12 @@
         const next = $('gBtnPrepareNext');
         if (next) next.addEventListener('click', () => {
             if (state.busy) { DBM.toast('正在处理中，请勿重复操作。', 'warn'); return; }
-            // 准备步骤不再单独选基准库；沿用已有选择或默认第一个基准库连接，下一步仍会进入结构合并。
-            const baselineProfileId = guide.baselineProfileId
-                || ((baselineProfiles()[0] || {}).id)
-                || '';
-            if (!baselineProfileId) { DBM.toast('请先在「连接管理」中添加基准库连接。', 'warn'); return; }
+            if (!guide.targetProfileId) { DBM.toast('副本还没有准备好，请先完成备份还原。', 'warn'); return; }
             setBusy(next, true);
-            showBusy('正在准备结构比对…', '正在保存选择并启动比对任务，请稍候；完成后会自动进入结构合并步骤。', false);
-            patchGuide(guide.id, { baselineProfileId })
+            patchGuide(guide.id, { stage: 'BASELINE' })
                 .then(() => refreshGuide())
-                .then(() => { DBM.toast('准备完成，开始结构比对…', 'ok'); return startSchemaDiff(); })
-                .catch((e) => { hideBusy(); DBM.error(e); });
+                .then(() => DBM.toast('副本已就绪，请选择用于比对的基准库。', 'ok'))
+                .catch((e) => { setBusy(next, false); DBM.error(e); });
         });
     }
 
@@ -616,19 +622,17 @@
         const targets = mergeTargetProfiles();
         $('stepBody').innerHTML =
             '<div class="guide-panel">'
-            + '  <div class="guide-panel__title">① 选择待升级库（演练目标）与基准库</div>'
+            + '  <div class="guide-panel__title">① 选择待升级库（演练目标）</div>'
             + (targets.length ? '' : '<div class="alert alert--warn"><i class="bi bi-exclamation-triangle"></i><div>'
                 + '还没有「旧库副本」连接。请先到「备份还原副本」生成副本，或在「连接管理」把可写的副本连接类型设为「旧库副本」。</div></div>')
             + '  <div class="guide-grid">'
             + '    <div class="guide-field"><label>待升级库（旧库副本）<span class="req">*</span></label>'
             + '      <select class="select" id="gTargetProfile">' + optionList(targets, guide.targetProfileId, '请选择旧库副本连接') + '</select>'
             + '      <div class="muted">只能是可写的「旧库副本」连接；正式旧库不允许直接合并。</div></div>'
-            + '    <div class="guide-field"><label>基准库<span class="req">*</span></label>'
-            + '      <select class="select" id="gBaselineProfile">' + optionList(baselineProfiles(), guide.baselineProfileId, '请选择基准库连接') + '</select></div>'
             + '  </div>'
             + '  <div class="guide-actions">'
-            + '    <button type="button" class="btn btn--primary" id="gBtnPrepareNext">下一步：结构合并 <i class="bi bi-arrow-right"></i></button>'
-            + '    <span class="guide-actions__hint">进入下一步后会自动做一次结构比对。</span>'
+            + '    <button type="button" class="btn btn--primary" id="gBtnPrepareNext">下一步：选择基准库 <i class="bi bi-arrow-right"></i></button>'
+            + '    <span class="guide-actions__hint">下一步选择用于比对的基准库（升级后的新库）。</span>'
             + '  </div>'
             + '</div>';
 
@@ -636,15 +640,50 @@
         if (next) next.addEventListener('click', () => {
             if (state.busy) { DBM.toast('正在处理中，请勿重复操作。', 'warn'); return; }
             const targetProfileId = $('gTargetProfile').value;
-            const baselineProfileId = $('gBaselineProfile').value;
             if (!targetProfileId) { DBM.toast('请选择待升级库（旧库副本）。', 'warn'); return; }
+            setBusy(next, true);
+            patchGuide(guide.id, { targetProfileId, stage: 'BASELINE' })
+                .then(() => refreshGuide())
+                .then(() => DBM.toast('请选择用于比对的基准库。', 'ok'))
+                .catch((e) => { setBusy(next, false); DBM.error(e); });
+        });
+    }
+
+    function renderBaseline() {
+        const guide = state.guide;
+        const profiles = baselineProfiles();
+        $('stepBody').innerHTML =
+            '<div class="guide-panel">'
+            + '  <div class="guide-panel__title">② 选择基准库<span class="badge badge--muted ml-8">期望状态</span></div>'
+            + '  <div class="alert alert--info"><i class="bi bi-info-circle"></i><div>'
+            + '    基准库是升级后的新库：工具只读取它，用它的结构作为「应该改成什么样」的期望；差异会生成可审阅的 ALTER / CREATE 脚本。'
+            + '  </div></div>'
+            + '  <div class="guide-grid">'
+            + '    <div class="guide-field"><label>基准库连接<span class="req">*</span></label>'
+            + '      <select class="select" id="gBaselineProfile">' + optionList(profiles, guide.baselineProfileId, '请选择基准库连接') + '</select>'
+            + '      <div class="muted">通常选升级后的新库；该连接只读，不会被写入；没有可选项时请先到「连接管理」添加。</div></div>'
+            + '  </div>'
+            + '  <div class="guide-actions guide-actions--split">'
+            + '    <button type="button" class="btn btn--ghost" id="gBtnBaselineBack"><i class="bi bi-arrow-left"></i> 上一步：准备数据库</button>'
+            + '    <div class="guide-actions__right">'
+            + '      <button type="button" class="btn btn--primary" id="gBtnBaselineNext">下一步：结构合并 <i class="bi bi-arrow-right"></i></button>'
+            + '    </div>'
+            + '  </div>'
+            + '</div>';
+
+        const back = $('gBtnBaselineBack');
+        if (back) back.addEventListener('click', () => goBackTo('prepare'));
+        const next = $('gBtnBaselineNext');
+        if (next) next.addEventListener('click', () => {
+            if (state.busy) { DBM.toast('正在处理中，请勿重复操作。', 'warn'); return; }
+            const baselineProfileId = $('gBaselineProfile').value;
             if (!baselineProfileId) { DBM.toast('请选择基准库。', 'warn'); return; }
             setBusy(next, true);
-            showBusy('正在准备结构比对…', '正在保存选择并启动比对任务，请稍候；完成后会自动进入结构合并步骤。', false);
-            patchGuide(guide.id, { targetProfileId, baselineProfileId })
+            showBusy('正在准备结构比对…', '正在保存基准库并启动结构比对任务，请稍候。', false);
+            patchGuide(guide.id, { baselineProfileId, stage: 'BASELINE' })
                 .then(() => refreshGuide())
-                .then(() => { DBM.toast('准备完成，开始结构比对…', 'ok'); return startSchemaDiff(); })
-                .catch((e) => { hideBusy(); DBM.error(e); });
+                .then(() => { DBM.toast('基准库已保存，开始结构比对…', 'ok'); return startSchemaDiff(); })
+                .catch((e) => { hideBusy(); setBusy(next, false); DBM.error(e); });
         });
     }
 

@@ -37,8 +37,10 @@ public class MergeGuide {
     }
 
     public enum Stage {
-        /** 选择模式并准备目标库 / 基准库 */
+        /** 选择模式并准备目标库（备份还原副本） */
         PREPARE,
+        /** 选择基准库（升级后的新库 / 期望状态） */
+        BASELINE,
         /** 结构合并 */
         STRUCTURE,
         /** 数据合并 */
