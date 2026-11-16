@@ -526,9 +526,8 @@ $configSample = @"
 # dbmerge:
 #   数据与结果目录（相对本文件夹或绝对路径）
 #   data-dir: ./data
-#   受保护数据库（永远不允许作为写入目标），默认已包含 scc
-#   protected-databases:
-#     - scc
+#   受保护数据库（永远不允许作为写入目标），按实际环境填写库名；none 表示不额外保护
+#   protected-databases: []
 #   从别人机器复制本文件夹前，可清空预置连接（需同时删除 data\profiles.json）：
 #   seed-profiles: []
 "@

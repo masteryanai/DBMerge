@@ -573,7 +573,7 @@
         return parts.join(' · ');
     };
 
-    // 去掉连接名末尾的括号描述（「scc（旧库 · 待升级）」→「scc」）
+    // 去掉连接名末尾的括号描述（「示例库（旧库 · 待升级）」→「示例库」）
     DBM.stripTrailingBracket = function (text) {
         var s = String(text == null ? '' : text).trim();
         if (!s) return s;
